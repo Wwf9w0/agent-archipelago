@@ -1,12 +1,12 @@
-// Alçak poligonlu, el yapımı hayvanlar. Her biri ilkel geometrilerden kurulur, dışarıdan dosya gerekmez.
-// Kurallar: hayvan +z yönüne bakar, ayakları y=0'dadır, boyu ~1 birimdir.
+// Low-poly, hand-built animals. Each is assembled from primitive geometries; no external files needed.
+// Conventions: the animal faces +z, its feet are at y=0 and it is ~1 unit tall.
 import * as THREE from 'three';
 import { TIME } from './env.js';
 
-/** Gün saatine göre değişen kenar ışığı; tüm sahne malzemeleri paylaşır. */
+/** Rim light that changes with the time of day; shared by all scene materials. */
 export const RIM = { color: { value: new THREE.Color(0xffffff) }, strength: { value: 0.3 } };
 
-/** Malzemeye kenar ışığı ve (isteğe bağlı) rüzgâr salınımı ekler. */
+/** Adds rim lighting and (optionally) wind sway to a material. */
 export function stylize(m, { wind = false, rim = true } = {}) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uRimC = RIM.color;
@@ -36,11 +36,6 @@ export const EMOJI = {
   fox: '🦊', panda: '🐼', octopus: '🐙', owl: '🦉', turtle: '🐢', penguin: '🐧', lion: '🦁', frog: '🐸',
   koala: '🐨', tiger: '🐯', rabbit: '🐰', raccoon: '🦝', whale: '🐳', hedgehog: '🦔', bee: '🐝', butterfly: '🦋',
 };
-export const SPECIES_TR = {
-  fox: 'Tilki', panda: 'Panda', octopus: 'Ahtapot', owl: 'Baykuş', turtle: 'Kaplumbağa', penguin: 'Penguen', lion: 'Aslan', frog: 'Kurbağa',
-  koala: 'Koala', tiger: 'Kaplan', rabbit: 'Tavşan', raccoon: 'Rakun', whale: 'Balina', hedgehog: 'Kirpi', bee: 'Arı', butterfly: 'Kelebek',
-};
-
 const PI = Math.PI;
 const G = {
   sph: new THREE.SphereGeometry(1, 14, 10),
@@ -118,7 +113,7 @@ function arm(m, parent, x, y, z, len, r, color, side) {
 function head(m, p) { const h = grp(m.rig, p); m.head = h; return h; }
 function tail(m, parent, p, lift) { const t = grp(parent, p, [lift, 0, 0]); m.tails.push(t); return t; }
 
-/* ---------------- türler ---------------- */
+/* ---------------- species ---------------- */
 const BUILD = {
   fox(m) {
     const F = 0xe8772e, W = 0xfff3e4, D = 0x2e211b;
@@ -494,7 +489,7 @@ const BUILD = {
   },
 };
 
-/** Bir hayvan modeli kurar. Dönüş: { root, rig, head, legs, arms, ears, tails, wings, tentacles, eyes, height, flying, ... } */
+/** Builds an animal model. Returns: { root, rig, head, legs, arms, ears, tails, wings, tentacles, eyes, height, flying, ... } */
 export function buildAnimal(species) {
   const root = new THREE.Group();
   const base = new THREE.Group();
@@ -510,7 +505,7 @@ export function buildAnimal(species) {
   return m;
 }
 
-/** Ana agent'a taç, alt agent'lara renkli fular. */
+/** A crown for the main agent, a coloured scarf for subagents. */
 export function addAccessory(m, kind, color) {
   if (kind === 'crown' && m.hat) {
     const g = grp(m.hat.parent, m.hat.p);
@@ -533,7 +528,7 @@ export function addAccessory(m, kind, color) {
       part(tail, G.box, c, [0, -0.08, 0], [0.07, 0.17, 0.025], [0, 0, 0.2]);
       m.scarf = tail;
     } else if (m.hat) {
-      // boynu olmayanlara (ahtapot, baykuş, arı...) küçük bere
+      // a small beanie for those without a neck (octopus, owl, bee...)
       const g = grp(m.hat.parent, m.hat.p);
       g.scale.setScalar(m.hat.s || 1);
       part(g, G.dome, c, [0, 0, 0], [0.15, 0.11, 0.15]);
@@ -545,7 +540,7 @@ export function addAccessory(m, kind, color) {
 }
 
 /**
- * Modeli duruma göre canlandırır.
+ * Animates the model according to its status.
  * st: { T, dt, status, speed, dragged, airborne }
  */
 export function animateModel(m, st) {
@@ -556,7 +551,7 @@ export function animateModel(m, st) {
   const rig = m.rig;
   const flying = !!m.flying;
 
-  // bacaklar
+  // legs
   m.legs.forEach((g, i) => {
     const off = m.legs.length === 4 ? (i === 1 || i === 2 ? PI : 0) : (i % 2 ? PI : 0);
     let a = Math.sin(ph + off) * 0.65 * sp;
@@ -565,7 +560,7 @@ export function animateModel(m, st) {
     g.rotation.x = a;
   });
 
-  // gövde: zıplama / paytak yürüyüş
+  // body: bounce / waddle
   let by = Math.abs(Math.sin(ph)) * 0.06 * sp;
   let rz = m.waddle ? Math.sin(ph) * 0.14 * sp : 0;
   let sx = 1, sy = 1;
@@ -578,7 +573,7 @@ export function animateModel(m, st) {
   rig.rotation.z = rz;
   rig.scale.set(sx, sy, sx);
 
-  // baş
+  // head
   const h = m.head;
   if (h) {
     let hx = 0, hz = 0, hy = 0;
@@ -592,7 +587,7 @@ export function animateModel(m, st) {
     h.rotation.y += (hy - h.rotation.y) * Math.min(1, dt * 4);
   }
 
-  // kollar
+  // arms
   m.arms.forEach((g, i) => {
     const s = g.userData.side;
     let z = g.userData.base + Math.sin(ph + i * PI) * 0.25 * sp;
@@ -604,7 +599,7 @@ export function animateModel(m, st) {
     g.rotation.x += (x - g.rotation.x) * Math.min(1, dt * 10);
   });
 
-  // kanatlar / yüzgeçler
+  // wings / fins
   m.wings.forEach((g) => {
     const s = g.userData.side;
     let a;
@@ -615,19 +610,19 @@ export function animateModel(m, st) {
     g.rotation.z = s * a;
   });
 
-  // kuyruk ve kulak
+  // tail and ears
   const wag = status === 'working' || status === 'done' ? 11 : status === 'idle' ? 1.2 : 3.5;
   m.tails.forEach((t) => { t.rotation.y = Math.sin(T * wag) * (status === 'idle' ? 0.1 : 0.35); t.rotation.x = t.userData.lift + (status === 'idle' ? -0.4 : 0); });
   const twitch = Math.sin(T * 0.7) > 0.96 ? Math.sin(T * 40) * 0.15 : 0;
   m.ears.forEach((e, i) => { e.rotation.z = e.userData.rz + (i % 2 ? twitch : -twitch) + (status === 'idle' ? (i % 2 ? -0.15 : 0.15) : 0); });
 
-  // ahtapot kolları
+  // octopus tentacles
   m.tentacles.forEach((p) => { p.rotation.x = Math.sin(T * (2.5 + sp * 6) + p.userData.i) * (0.22 + sp * 0.2) + (st.dragged ? 0.6 : 0); });
 
-  // fular
+  // scarf
   if (m.scarf) m.scarf.rotation.x = Math.sin(T * 5) * 0.15 - sp * 0.5;
 
-  // gözler: kırpma, uyku, mutluluk
+  // eyes: blinking, sleepy, happy
   if (T > m.blinkAt) m.blinkAt = T + 2.5 + Math.random() * 3.5;
   const blinking = m.blinkAt - T < 0.12;
   let ey = 1;
@@ -638,5 +633,5 @@ export function animateModel(m, st) {
   for (const e of m.eyes) e.scale.y += (ey - e.scale.y) * Math.min(1, dt * 18);
 }
 
-/** Model kaynaklarını sahneden ayırır (geometri ve malzemeler paylaşımlı, silinmez). */
+/** Detaches the model from the scene (geometries and materials are shared, so they are not disposed). */
 export function detach(m) { m.root.removeFromParent(); }

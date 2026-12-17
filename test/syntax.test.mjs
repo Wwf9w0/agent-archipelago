@@ -12,7 +12,7 @@ const files = [
 ];
 
 for (const f of files) {
-  test(`sözdizimi: ${f}`, () => {
+  test(`syntax: ${f}`, () => {
     const r = spawnSync(process.execPath, ['--check', path.join(ROOT, f)], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
   });

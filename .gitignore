@@ -1,8 +1,7 @@
-# Yerel oturum kayıtları (prompt ve mesaj içerir) — asla depoya girmemeli
+# Local session logs (they contain prompts and messages) — must never be committed
 data/
 
-# Yerel yedekler ve sistem dosyaları
-.yedek/
+# Local backups and system files
 .DS_Store
 *.log
 node_modules/

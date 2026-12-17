@@ -4,8 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const tmpDir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `agent-bahcesi-${name}-`));
-/** Yalnızca IHDR başlığı olan sahte PNG (genişlik okunabilsin diye) */
+export const tmpDir = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `agent-archipelago-${name}-`));
+/** Fake PNG with only an IHDR header (so its width can be read) */
 export function fakePng(file, width) {
   const b = Buffer.alloc(33);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);

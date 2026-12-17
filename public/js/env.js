@@ -1,13 +1,13 @@
-// Çevre: gün döngüsü, gök kubbe, su, bulutlar, martılar.
+// Environment: day cycle, sky dome, water, clouds, seagulls.
 import * as THREE from 'three';
 import { mergeGeometries } from '/vendor/addons/utils/BufferGeometryUtils.js';
 
 const PI = Math.PI;
-export const TIME = { value: 0 };            // tüm shader'ların ortak saati
+export const TIME = { value: 0 };            // shared clock for all shaders
 export const WATER_Y = -0.34;
 
-/* ---------------- gün döngüsü ---------------- */
-// Saat -> palet. Renkler lineer uzayda karıştırılır.
+/* ---------------- day cycle ---------------- */
+// Hour -> palette. Colours are blended in linear space.
 const NIGHT = { top: 0x040816, mid: 0x0b1634, hor: 0x1f2f5c, fog: 0x18264f, sun: 0xb4c4ff, sunI: 1.45, hemiS: 0x8f9fdc, hemiG: 0x2c3a30, hemiI: 1.4, deep: 0x06213d, shallow: 0x1d6f82, foam: 0x9fb8e0, rim: 0x9fb8ff, rimI: 0.7, night: 1, warm: -0.1, exp: 1.1 };
 const KEYS = [
   [0, NIGHT],
@@ -25,13 +25,13 @@ const COLOR_KEYS = ['top', 'mid', 'hor', 'fog', 'sun', 'hemiS', 'hemiG', 'deep',
 const C = (h) => new THREE.Color(h);
 
 export function phaseName(h) {
-  if (h < 5 || h >= 21) return { icon: '🌙', name: 'gece' };
-  if (h < 7.2) return { icon: '🌅', name: 'şafak' };
-  if (h < 11) return { icon: '🌤️', name: 'sabah' };
-  if (h < 15.5) return { icon: '☀️', name: 'öğle' };
-  if (h < 18) return { icon: '🌇', name: 'ikindi' };
-  if (h < 19.6) return { icon: '🌆', name: 'gün batımı' };
-  return { icon: '🌌', name: 'alacakaranlık' };
+  if (h < 5 || h >= 21) return { icon: '🌙', id: 'night' };
+  if (h < 7.2) return { icon: '🌅', id: 'dawn' };
+  if (h < 11) return { icon: '🌤️', id: 'morning' };
+  if (h < 15.5) return { icon: '☀️', id: 'noon' };
+  if (h < 18) return { icon: '🌇', id: 'afternoon' };
+  if (h < 19.6) return { icon: '🌆', id: 'sunset' };
+  return { icon: '🌌', id: 'dusk' };
 }
 
 export class TimeOfDay {
@@ -49,8 +49,8 @@ export class TimeOfDay {
   target() { return this.mode === 'day' ? 12.8 : this.mode === 'sunset' ? 18.55 : this.mode === 'night' ? 23.2 : this.realHour(); }
   update(dt) {
     const t = this.target();
-    let d = ((t - this.hour) % 24 + 24) % 24;       // hep ileri doğru akar
-    if (d > 12 && this.mode === 'auto') d -= 24;     // gerçek saatte geri sarma da serbest
+    let d = ((t - this.hour) % 24 + 24) % 24;       // always moves forward
+    if (d > 12 && this.mode === 'auto') d -= 24;     // in real-time mode, rewinding is allowed too
     if (Math.abs(d) < 0.002) return false;
     const step = Math.sign(d) * Math.min(Math.abs(d), Math.max(0.02, Math.abs(d) * 1.8) * dt * 2.2);
     this.hour = ((this.hour + step) % 24 + 24) % 24;
@@ -77,7 +77,7 @@ export class TimeOfDay {
   }
 }
 
-/* ---------------- gök kubbe ---------------- */
+/* ---------------- sky dome ---------------- */
 export function makeSky() {
   const u = {
     uTop: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uHor: { value: new THREE.Color() },
@@ -110,7 +110,7 @@ export function makeSky() {
           float tw = 0.55 + 0.45 * sin(uTime * (1.3 + h * 3.0) + h * 90.0);
           col += vec3(s * tw * (h > 0.996 ? 4.0 : 1.6)) * uNight * smoothstep(0.03, 0.3, y);
         }
-        // kuzey ışıkları: gecenin sessiz sürprizi
+        // northern lights: a quiet surprise at night
         float au = sin(d.x * 6.0 + uTime * 0.07) * 0.5 + sin(d.x * 13.0 - uTime * 0.11 + d.z * 4.0) * 0.25;
         float band = smoothstep(0.08, 0.22, y + au * 0.06) * (1.0 - smoothstep(0.22, 0.48, y + au * 0.08)) * smoothstep(0.1, -0.6, d.z);
         col += vec3(0.1, 0.9, 0.55) * band * 0.22 * uNight * (0.6 + 0.4 * sin(uTime * 0.3 + d.x * 3.0));
@@ -125,7 +125,7 @@ export function makeSky() {
   return { mesh, u };
 }
 
-/* ---------------- su ---------------- */
+/* ---------------- water ---------------- */
 export const MAX_ISLES = 24;
 export function makeWater() {
   const isles = Array.from({ length: MAX_ISLES }, () => new THREE.Vector4());
@@ -182,7 +182,7 @@ export function makeWater() {
         vec3 V = normalize(cameraPosition - vW);
         float shallow = exp(-max(dmin, 0.0) * 0.3);
         vec3 col = mix(uDeep, uShallow, shallow);
-        // sığlıkta kum ışıltısı (caustic)
+        // sandy shimmer in the shallows (caustics)
         float ca = noise(p * 2.2 + uTime * 0.5) * noise(p * 3.1 - uTime * 0.37);
         col += uShallow * smoothstep(0.25, 0.6, ca) * shallow * 0.45;
         col *= 0.62 + 0.38 * max(dot(N, uSunDir), 0.0);
@@ -193,7 +193,7 @@ export function makeWater() {
         col += uSunCol * pow(nh, 260.0) * uSunI * 2.6;
         float sp = step(0.9, noise(p * 7.0 + uTime * vec2(0.7, -0.45))) * pow(nh, 30.0);
         col += uSunCol * sp * uSunI * 1.4;
-        // kıyı köpüğü + kıyıya vuran dalga halkaları
+        // shore foam + wave rings lapping at the shore
         float edge = dmin + (n1 - 0.5) * 0.45;
         float band = 1.0 - smoothstep(-0.1, 0.75, edge);
         float rings = smoothstep(0.82, 1.0, sin(edge * 4.5 - uTime * 1.5 + n2 * 2.5) * 0.5 + 0.5) * (1.0 - smoothstep(0.4, 3.2, edge));
@@ -213,7 +213,7 @@ export function makeWater() {
   return { mesh, u: mat.uniforms, isles };
 }
 
-/* ---------------- bulutlar ---------------- */
+/* ---------------- clouds ---------------- */
 export class Clouds {
   constructor(scene, count = 16) {
     this.scene = scene;
@@ -257,9 +257,9 @@ export class Clouds {
       c.position.set(center.x + u.x, u.y, center.z + u.z);
       const d = c.position.distanceTo(camPos);
       let o = THREE.MathUtils.smoothstep(d, 10, 34) * (0.95 - tod.p.night * 0.4);
-      // bakılan yeri örten bulut saydamlaşır: odak hiç kapanmaz
+      // a cloud covering the focus point fades out so the focus is never hidden
       if (seg) { seg.closestPointToPoint(c.position, true, q); o *= 0.12 + 0.88 * THREE.MathUtils.smoothstep(q.distanceTo(c.position), 6, 16 + c.scale.x * 2); }
-      // adaların üstünden geçerken saydamlaş: ada ve karakterler hep görünsün
+      // fade out while passing over islands so islands and characters stay visible
       for (const a of avoid) { const dx = c.position.x - a.x, dz = c.position.z - a.z; o *= 0.08 + 0.92 * THREE.MathUtils.smoothstep(Math.sqrt(dx * dx + dz * dz) - a.r, 2, 14); }
       c.material.opacity = o;
       c.visible = c.material.opacity > 0.02;
@@ -269,7 +269,7 @@ export class Clouds {
   }
 }
 
-/* ---------------- martılar ---------------- */
+/* ---------------- seagulls ---------------- */
 export class Birds {
   constructor(scene, count = 7) {
     this.list = [];

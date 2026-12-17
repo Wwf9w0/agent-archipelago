@@ -1,4 +1,4 @@
-// Görüntü sonrası işleme: HDR + MSAA, bloom, minyatür (tilt-shift) odak, renk düzenleme, vinyet, gren.
+// Post-processing: HDR + MSAA, bloom, miniature (tilt-shift) focus, colour grading, vignette, grain.
 import * as THREE from 'three';
 import { EffectComposer } from '/vendor/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from '/vendor/addons/postprocessing/RenderPass.js';
@@ -55,8 +55,8 @@ const GradeShader = {
 
 export const QUALITY = {
   ultra: { label: 'Ultra', dpr: 2, post: true, samples: 4, grass: 1, shadow: 4096, clouds: true },
-  high: { label: 'Yüksek', dpr: 1.5, post: true, samples: 4, grass: 0.7, shadow: 2048, clouds: true },
-  low: { label: 'Düşük', dpr: 1, post: false, samples: 0, grass: 0.3, shadow: 1024, clouds: false },
+  high: { label: 'High', dpr: 1.5, post: true, samples: 4, grass: 0.7, shadow: 2048, clouds: true },
+  low: { label: 'Low', dpr: 1, post: false, samples: 0, grass: 0.3, shadow: 1024, clouds: false },
 };
 
 export class Post {

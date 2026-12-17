@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createIcons } from '../icons.mjs';
 import { tmpDir, fakePng } from './helpers.mjs';
 
-test('alt klasörden proje kökü bulunur ve ikon setinden ~180px seçilir', () => {
+test('finds the project root from a subfolder and picks ~180px from the icon set', () => {
   const proj = tmpDir('proj');
   fs.writeFileSync(path.join(proj, 'package.json'), '{}');
   const set = path.join(proj, 'ios', 'Rocket', 'Images.xcassets', 'AppIcon.appiconset');
@@ -13,13 +13,13 @@ test('alt klasörden proje kökü bulunur ve ikon setinden ~180px seçilir', () 
   fs.mkdirSync(path.join(proj, 'src', 'deep'), { recursive: true });
   const icons = createIcons(tmpDir('data'));
   const rec = icons.forCwd(path.join(proj, 'src', 'deep'));
-  assert.ok(rec, 'ikon bulunmalı');
-  assert.ok(fs.existsSync(rec.file), 'küçük kopya data/icons altında olmalı');
+  assert.ok(rec, 'icon should be found');
+  assert.ok(fs.existsSync(rec.file), 'small copy should be under data/icons');
   const index = JSON.parse(fs.readFileSync(path.join(path.dirname(rec.file), 'index.json'), 'utf8'));
   assert.match(Object.values(index)[0].src, /icon-180\.png$/);
 });
 
-test('ayar dosyasında tanımlı ikon (Expo app.json) önce gelir', () => {
+test('an icon declared in a config file (Expo app.json) takes priority', () => {
   const proj = tmpDir('expo');
   fs.writeFileSync(path.join(proj, 'package.json'), '{}');
   fs.writeFileSync(path.join(proj, 'app.json'), JSON.stringify({ expo: { icon: './assets/brand.png' } }));
@@ -31,9 +31,9 @@ test('ayar dosyasında tanımlı ikon (Expo app.json) önce gelir', () => {
   assert.match(Object.values(index)[0].src, /brand\.png$/);
 });
 
-test('ikonu olmayan projede null döner, proje dışına çıkmaz', () => {
-  const proj = tmpDir('bos');
+test('returns null for a project without an icon and never leaves the project', () => {
+  const proj = tmpDir('empty');
   fs.writeFileSync(path.join(proj, 'package.json'), '{}');
   assert.equal(createIcons(tmpDir('data')).forCwd(proj), null);
-  assert.equal(createIcons(tmpDir('data')).forCwd('göreli/yol'), null);
+  assert.equal(createIcons(tmpDir('data')).forCwd('relative/path'), null);
 });

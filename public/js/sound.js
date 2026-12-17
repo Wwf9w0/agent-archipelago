@@ -1,4 +1,4 @@
-// Ses: dosya yok, her şey Web Audio ile sentezlenir. Varsayılan kapalı; açınca deniz ambiyansı ve olay sesleri.
+// Sound: no files, everything is synthesised with Web Audio. Off by default; when on, it plays sea ambience and event sounds.
 export class Sound {
   constructor() { this.on = false; this.ctx = null; this.last = {}; this.night = 0; }
 
@@ -10,7 +10,7 @@ export class Sound {
     this.master.gain.value = 0.55;
     const comp = ctx.createDynamicsCompressor();
     this.master.connect(comp).connect(ctx.destination);
-    // kahverengi gürültü -> dalga sesi
+    // brown noise -> sound of waves
     const len = ctx.sampleRate * 4;
     const buf = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
@@ -41,7 +41,7 @@ export class Sound {
 
   ambient() {
     if (!this.on || !this.ctx || this.night < 0.5 || Math.random() > 0.55) return;
-    // cırcır böceği: kısa, yüksek perdeden üçlü cıvıltı
+    // cricket: a short, high-pitched triple chirp
     const t = this.ctx.currentTime;
     const f = 4200 + Math.random() * 600;
     for (let i = 0; i < 3; i++) this.tone(f, t + i * 0.07, 0.035, 0.012 * this.night, 'sine');

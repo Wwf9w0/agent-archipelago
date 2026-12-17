@@ -1,4 +1,4 @@
-// Rüzgârda dalgalanan, üstünden geçen hayvanlara yol veren çimen yaprakları (tek çizim çağrısı / ada).
+// Grass blades that sway in the wind and part for animals walking through (one draw call per island).
 import * as THREE from 'three';
 import { TIME } from './env.js';
 
@@ -47,7 +47,7 @@ const material = (() => {
   return m;
 })();
 
-/** Bir ada için çimen. skip(x,z) true dönerse o noktaya yaprak konmaz. */
+/** Grass for one island. No blade is placed where skip(x, z) returns true. */
 export function makeGrass(R, rnd, skip, density = 1) {
   const n = Math.floor(Math.PI * R * R * 13 * density);
   const mesh = new THREE.InstancedMesh(blade, material, n);
@@ -60,11 +60,11 @@ export function makeGrass(R, rnd, skip, density = 1) {
     if (skip(x, z)) continue;
     p.set(x, 0, z);
     q.setFromAxisAngle(up, rnd() * Math.PI * 2);
-    const h = 0.07 + rnd() * rnd() * 0.12; // hayvanların ayak bileğine kadar: onları örtmesin
+    const h = 0.07 + rnd() * rnd() * 0.12; // ankle-high on the animals so it never hides them
     s.set(0.7 + rnd() * 0.5, h, 1);
     m.compose(p, q, s);
     mesh.setMatrixAt(k, m);
-    c.setHSL(0.26 + rnd() * 0.04, 0.3 + rnd() * 0.08, 0.6 + rnd() * 0.06); // sakin, düşük kontrast: hayvanlar öne çıksın
+    c.setHSL(0.26 + rnd() * 0.04, 0.3 + rnd() * 0.08, 0.6 + rnd() * 0.06); // calm, low contrast so the animals stand out
     if (rnd() < 0.02) c.setHSL(0.15, 0.4, 0.55);
     mesh.setColorAt(k, c);
     k++;

@@ -1,7 +1,7 @@
 {
-  "name": "agent-bahcesi",
+  "name": "agent-archipelago",
   "version": "1.0.0",
-  "description": "Claude Code oturumlarını ve alt agent'larını canlı bir 3B takımada olarak gösteren yerel panel.",
+  "description": "Watch your Claude Code sessions and subagents live as a 3D archipelago. Local-only, zero dependencies.",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -19,5 +19,13 @@
     "demo": "node demo.mjs",
     "test": "node --test test/*.test.mjs"
   },
-  "keywords": ["claude", "claude-code", "agents", "hooks", "dashboard", "threejs", "visualization"]
+  "keywords": [
+    "claude",
+    "claude-code",
+    "agents",
+    "hooks",
+    "dashboard",
+    "threejs",
+    "visualization"
+  ]
 }

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Agent Bahçesi sunucusu: data/events/*.ndjson dosyalarını izler, canlı olarak tarayıcıya (SSE) akıtır.
-// Sıfır bağımlılık. Yalnızca 127.0.0.1 üzerinde dinler.
+// Agent Archipelago server: watches data/events/*.ndjson and streams it live to the browser (SSE).
+// Zero dependencies. Listens on 127.0.0.1 only.
 //
-//   node server.mjs            ön planda başlat (Ctrl+C ile durur)
-//   node server.mjs start -d   arka planda başlat
-//   node server.mjs stop       arka plandaki sunucuyu durdur
-//   node server.mjs restart    durdur ve arka planda yeniden başlat (kod güncellemesinden sonra)
-//   node server.mjs status     çalışıyor mu?
+//   node server.mjs            start in the foreground (stop with Ctrl+C)
+//   node server.mjs start -d   start in the background
+//   node server.mjs stop       stop the background server
+//   node server.mjs restart    stop and start again in the background (after a code update)
+//   node server.mjs status     is it running?
 import http from 'node:http';
 import net from 'node:net';
 import { spawn } from 'node:child_process';
@@ -24,13 +24,13 @@ const HOST = '127.0.0.1';
 const MAX_LOGS = 400;
 const STATUSES = new Set(['working', 'thinking', 'waiting', 'idle', 'done', 'error']);
 const ID_RE = /^[a-z0-9_-]{1,80}$/;
-// Bu kadar gündür dokunulmamış session dosyaları açılışta yüklenmez (silinmez). 0 = sınır yok.
+// Session files untouched for this many days are not loaded at startup (they are not deleted). 0 = no limit.
 const KEEP_MS = Math.max(0, Number(process.env.AGENT_UI_KEEP_DAYS ?? 7)) * 86_400_000;
 const PID_FILE = path.join(DATA, 'server.pid');
 
 fs.mkdirSync(EVENTS, { recursive: true });
 
-// ---------- komut satırı: start / stop / restart / status ----------
+// ---------- command line: start / stop / restart / status ----------
 const portUp = () => new Promise((resolve) => {
   const sock = net.connect({ port: PORT, host: HOST });
   const done = (v) => { sock.destroy(); resolve(v); };
@@ -43,36 +43,36 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 async function stop() {
   const pid = readPid();
   if (!pid || !alive(pid)) {
-    if (await portUp()) { console.error(`Port ${PORT} kullanımda ama PID dosyası yok (eski bir sürüm olabilir). Süreci elle durdurun.`); return false; }
-    console.log('Sunucu zaten çalışmıyor.');
+    if (await portUp()) { console.error(`Port ${PORT} is in use but there is no PID file (it may be an older version). Stop the process manually.`); return false; }
+    console.log('Server is not running.');
     try { fs.unlinkSync(PID_FILE); } catch {}
     return true;
   }
   process.kill(pid, 'SIGTERM');
   for (let i = 0; i < 50 && (alive(pid) || await portUp()); i++) await new Promise((r) => setTimeout(r, 100));
-  console.log(`Sunucu durduruldu (PID ${pid}).`);
+  console.log(`Server stopped (PID ${pid}).`);
   return true;
 }
 function startDetached() {
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], { detached: true, stdio: 'ignore', cwd: ROOT, env: process.env });
   child.unref();
-  console.log(`Agent Bahçesi arka planda başladı: http://${HOST}:${PORT}`);
+  console.log(`Agent Archipelago started in the background: http://${HOST}:${PORT}`);
 }
 const cmd = process.argv[2] || 'start';
 const detach = process.argv.includes('-d') || process.argv.includes('--detach');
 if (cmd === 'stop') process.exit((await stop()) ? 0 : 1);
 if (cmd === 'status') {
   const up = await portUp(); const pid = readPid();
-  console.log(up ? `Çalışıyor: http://${HOST}:${PORT}${pid ? ` (PID ${pid})` : ''}` : 'Çalışmıyor.');
+  console.log(up ? `Running: http://${HOST}:${PORT}${pid ? ` (PID ${pid})` : ''}` : 'Not running.');
   process.exit(up ? 0 : 1);
 }
 if (cmd === 'restart') { if (!(await stop())) process.exit(1); startDetached(); process.exit(0); }
-if (cmd !== 'start') { console.error(`Bilinmeyen komut: ${cmd} (start | stop | restart | status)`); process.exit(2); }
-if (detach) { if (await portUp()) console.log(`Zaten çalışıyor: http://${HOST}:${PORT}`); else startDetached(); process.exit(0); }
+if (cmd !== 'start') { console.error(`Unknown command: ${cmd} (start | stop | restart | status)`); process.exit(2); }
+if (detach) { if (await portUp()) console.log(`Already running: http://${HOST}:${PORT}`); else startDetached(); process.exit(0); }
 
 /** @type {Map<string, any>} */
 const sessions = new Map();
-const offsets = new Map(); // dosya -> { pos, rest: Buffer }
+const offsets = new Map(); // file -> { pos, rest: Buffer }
 const clients = new Set();
 
 const str = (v, max = 500) => (v == null ? '' : String(v).slice(0, max));
@@ -108,7 +108,7 @@ function applyEvent(sid, ev) {
     a.task = str(ev.task, 400);
     if (a.task) push({ type: 'task', text: a.task });
   }
-  if (isNew) push({ type: 'status', text: 'sahneye çıktı', status: STATUSES.has(ev.status) ? ev.status : 'idle' });
+  if (isNew) push({ type: 'status', text: 'joined', status: STATUSES.has(ev.status) ? ev.status : 'idle' });
 
   if (STATUSES.has(ev.status) && ev.status !== a.status) {
     const old = a.status;
@@ -130,10 +130,10 @@ function applyEvent(sid, ev) {
   return { session: sessionMeta(s), agent: agentMeta(a), logs };
 }
 
-// ---------- proje ikonu: projenin kendi uygulama ikonu (icons.mjs) ----------
+// ---------- project icon: the project's own app icon (icons.mjs) ----------
 const icons = createIcons(DATA);
 
-// klasörü kayıtlı olmayan oturum: aynı Claude oturumunun (aynı kimlik soneki) klasörü bilinen kaydını kullan
+// session with no recorded folder: use the record of the same Claude session (same id suffix) whose folder is known
 function sessionIcon(s) {
   if (s.cwd) return icons.forCwd(s.cwd);
   const tag = (s.id.match(/-([0-9a-f]{6,})$/) || [])[1];
@@ -162,7 +162,7 @@ function poll() {
     seen.add(p);
     let st;
     try { st = fs.statSync(p); } catch { continue; }
-    if (!offsets.has(p) && KEEP_MS && Date.now() - st.mtimeMs > KEEP_MS) continue; // çok eski: yükleme
+    if (!offsets.has(p) && KEEP_MS && Date.now() - st.mtimeMs > KEEP_MS) continue; // too old: skip
     let o = offsets.get(p) || { pos: 0, rest: Buffer.alloc(0) };
     if (st.size < o.pos) o = { pos: 0, rest: Buffer.alloc(0) };
     if (st.size > o.pos) {
@@ -177,7 +177,7 @@ function poll() {
         o.rest = data.subarray(idx + 1);
         for (const line of complete.split('\n')) {
           if (!line.trim()) continue;
-          try { broadcast('update', applyEvent(sid, JSON.parse(line))); } catch { /* bozuk satırı atla */ }
+          try { broadcast('update', applyEvent(sid, JSON.parse(line))); } catch { /* skip malformed line */ }
         }
       } else {
         o.rest = data;
@@ -200,14 +200,14 @@ function clearSessions(filter) {
   let n = 0;
   for (const s of [...sessions.values()]) {
     if (!filter(s)) continue;
-    try { fs.unlinkSync(path.join(EVENTS, `${s.id}.ndjson`)); n++; } catch { /* yok */ }
+    try { fs.unlinkSync(path.join(EVENTS, `${s.id}.ndjson`)); n++; } catch { /* missing */ }
   }
   poll();
   return n;
 }
 
 const server = http.createServer((req, res) => {
-  // DNS rebinding koruması: yalnızca localhost adlarıyla gelen istekler
+  // DNS rebinding protection: only accept requests addressed to localhost names
   const host = (req.headers.host || '').split(':')[0];
   if (host !== '127.0.0.1' && host !== 'localhost') { res.writeHead(403); return res.end('forbidden'); }
   let url;
@@ -252,7 +252,7 @@ const server = http.createServer((req, res) => {
       const ext = path.extname(rec.file).toLowerCase();
       res.writeHead(200, {
         'Content-Type': ext === '.jpg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : MIME[ext] || 'application/octet-stream',
-        // adres ikon sürümünü (?v=) taşıdığı için uzun süre saklanabilir
+        // the URL carries the icon version (?v=), so it can be cached for a long time
         'Cache-Control': url.searchParams.get('v') ? 'max-age=604800, immutable' : 'no-cache',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
@@ -261,7 +261,7 @@ const server = http.createServer((req, res) => {
     });
   }
 
-  // statik dosyalar
+  // static files
   let rel;
   try { rel = decodeURIComponent(url.pathname); } catch { res.writeHead(400); return res.end('bad request'); }
   if (rel.includes('\0')) { res.writeHead(400); return res.end('bad request'); }
@@ -270,7 +270,7 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); return res.end('forbidden'); }
   fs.readFile(file, (err, buf) => {
     if (err) { res.writeHead(404); return res.end('not found'); }
-    // vendor/ altındaki büyük kütüphaneler (three.js, rapier) değişmez: tarayıcı bir gün saklasın
+    // large libraries under vendor/ (three.js, rapier) never change: let the browser cache them for a day
     const cache = rel.startsWith('/vendor/') ? 'public, max-age=86400' : 'no-cache';
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': cache });
     res.end(buf);
@@ -278,7 +278,7 @@ const server = http.createServer((req, res) => {
 });
 
 server.on('error', (e) => {
-  if (e.code === 'EADDRINUSE') { console.log(`Agent Bahçesi zaten çalışıyor: http://${HOST}:${PORT}`); process.exit(0); }
+  if (e.code === 'EADDRINUSE') { console.log(`Agent Archipelago is already running: http://${HOST}:${PORT}`); process.exit(0); }
   throw e;
 });
 
@@ -296,5 +296,5 @@ setInterval(poll, 400);
 setInterval(() => { for (const res of clients) res.write(': ping\n\n'); }, 15000);
 server.listen(PORT, HOST, () => {
   try { fs.writeFileSync(PID_FILE, JSON.stringify({ pid: process.pid, port: PORT, started: Date.now() })); } catch {}
-  console.log(`Agent Bahçesi: http://${HOST}:${PORT}`);
+  console.log(`Agent Archipelago: http://${HOST}:${PORT}`);
 });

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Claude Code hook köprüsü: her Claude Code session'ını (ve alt agent'larını) Agent Bahçesi'ne otomatik bildirir.
-// ~/.claude/settings.json içindeki hook'lar bu betiği çağırır; olay JSON'u stdin'den gelir.
+// Claude Code hook bridge: automatically reports every Claude Code session (and its subagents) to Agent Archipelago.
+// The hooks in ~/.claude/settings.json call this script; the event JSON arrives on stdin.
 //
 //   echo '{"hook_event_name":"PreToolUse","session_id":"...","cwd":"...","tool_name":"Bash"}' | node claude-hook.mjs
 //
-// Hiçbir zaman Claude'u engellemez: her hatada sessizce 0 ile çıkar.
-// Kapatmak için: AGENT_UI_OFF=1 ortam değişkeni ya da `node setup.mjs --uninstall`.
+// Never blocks Claude: on any error it quietly exits with 0.
+// To turn it off: set AGENT_UI_OFF=1 or run `node setup.mjs --uninstall`.
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
@@ -17,7 +17,7 @@ const DATA = process.env.AGENT_UI_DATA ? path.resolve(process.env.AGENT_UI_DATA)
 const EVENTS = path.join(DATA, 'events');
 const PORT = Number(process.env.AGENT_UI_PORT || 4777);
 
-const slug = (s) => String(s).toLowerCase().replace(/ı/g, 'i').normalize('NFKD').replace(/[̀-ͯ]/g, '')
+const slug = (s) => String(s).toLowerCase().replace(/\u0131/g, 'i').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
 const clip = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 
@@ -41,7 +41,7 @@ async function ensureServer() {
   child.unref();
 }
 
-// Aracın kısa özeti: komutun, dosyanın ya da aramanın ne olduğu (en çok 160 karakter).
+// Short tool summary: the command, file or search involved (at most 160 characters).
 function toolSummary(name, input = {}) {
   const i = input || {};
   if (name === 'Bash') return clip(i.description || i.command, 160);
@@ -53,8 +53,8 @@ function toolSummary(name, input = {}) {
   return clip(i.description || i.prompt || i.query || '', 160);
 }
 
-// Session'ın ilk klasörü: session sonradan cd yapsa da panelde aynı ada kalır
-// (yoksa her klasör değişiminde ikinci bir hayvan açılırdı).
+// The session's first folder: the session keeps the same name on the dashboard even if it cd's later
+// (otherwise every folder change would spawn a second animal).
 function firstCwd(h) {
   const sid = slug(h.session_id || 'x').replace(/-/g, '').slice(0, 16) || 'x';
   const dir = path.join(DATA, 'hook-seen');
@@ -64,9 +64,9 @@ function firstCwd(h) {
   return h.cwd || '';
 }
 
-// Alt agent adları: ana agent Agent/Task aracını çağırınca açıklamasını sıraya koyar,
-// SubagentStart gelince aynı türdeki en eski açıklama o agent'ın adı olur. Ad dosyada tutulur ve
-// alt agent'ın her olayıyla gönderilir: hook'lar eşzamansız çalıştığı için olaylar sırasız gelebilir.
+// Subagent names: when the main agent calls the Agent/Task tool its description is queued;
+// on SubagentStart the oldest description of the same type becomes that agent's name. The name is stored in a file and
+// sent with every event of the subagent: hooks run asynchronously, so events may arrive out of order.
 const seenDir = () => path.join(DATA, 'hook-seen');
 const sidKey = (h) => slug(h.session_id || 'x').replace(/-/g, '').slice(0, 16) || 'x';
 function readJson(file, def) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return def; } }
@@ -109,7 +109,7 @@ function build(h) {
   h = { ...h, cwd: firstCwd(h) };
   const ev = h.hook_event_name;
   const sub = h.agent_id ? slug(h.agent_id).slice(0, 60) : '';
-  // Proje adı her olayla gider: hook'lar kurulmadan önce açılmış session'lar da adını alır.
+  // The project name goes with every event, so sessions opened before the hooks were installed get it too.
   const base = { session: sessionId(h), agent: sub || 'main', sessionName: path.basename(h.cwd || 'Claude'), cwd: h.cwd || '' };
   if (sub) {
     base.parent = 'main';
@@ -121,8 +121,8 @@ function build(h) {
   const out = [];
   switch (ev) {
     case 'SessionStart':
-      out.push({ ...base, agent: 'main', name: 'Claude', role: 'Ana session', status: 'idle',
-        sessionName: path.basename(h.cwd || 'Claude'), cwd: h.cwd || '', msg: `session başladı (${h.source || 'startup'})` });
+      out.push({ ...base, agent: 'main', name: 'Claude', role: 'Main session', status: 'idle',
+        sessionName: path.basename(h.cwd || 'Claude'), cwd: h.cwd || '', msg: `session started (${h.source || 'startup'})` });
       break;
     case 'UserPromptSubmit':
       out.push({ ...base, agent: 'main', name: 'Claude', sessionName: path.basename(h.cwd || 'Claude'), cwd: h.cwd || '',
@@ -135,25 +135,25 @@ function build(h) {
       out.push({ ...base, status: 'thinking', tool: '' });
       break;
     case 'PostToolUseFailure':
-      out.push({ ...base, status: 'thinking', tool: '', level: 'error', msg: clip(`${h.tool_name} hata: ${h.error || ''}`, 300) });
+      out.push({ ...base, status: 'thinking', tool: '', level: 'error', msg: clip(`${h.tool_name} error: ${h.error || ''}`, 300) });
       break;
     case 'Notification':
       out.push({ ...base, agent: 'main', status: 'waiting', msg: clip(h.message, 300) });
       break;
     case 'PermissionRequest':
-      out.push({ ...base, status: 'waiting', msg: clip(`izin bekliyor: ${h.tool_name || ''}`, 300) });
+      out.push({ ...base, status: 'waiting', msg: clip(`waiting for permission: ${h.tool_name || ''}`, 300) });
       break;
     case 'Stop':
       out.push({ ...base, agent: 'main', status: 'idle', tool: '' });
       break;
     case 'SubagentStart':
-      out.push({ ...base, status: 'working', name: base.name || clip(h.agent_type || 'alt agent', 60), role: clip(h.agent_type || '', 100) });
+      out.push({ ...base, status: 'working', name: base.name || clip(h.agent_type || 'subagent', 60), role: clip(h.agent_type || '', 100) });
       break;
     case 'SubagentStop':
       out.push({ ...base, status: 'done' });
       break;
     case 'SessionEnd':
-      out.push({ ...base, agent: 'main', status: 'done', msg: `session bitti (${h.reason || ''})` });
+      out.push({ ...base, agent: 'main', status: 'done', msg: `session ended (${h.reason || ''})` });
       break;
     default:
       return [];
@@ -175,7 +175,7 @@ async function main() {
 
 export { build, sessionId, toolSummary };
 
-// Doğrudan çalıştırıldıysa (hook olarak) işle; testlerde içe aktarılınca çalışmaz.
+// Run only when executed directly (as a hook); does nothing when imported in tests.
 const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
 if (process.argv[1] && real(path.resolve(process.argv[1])) === real(fileURLToPath(import.meta.url))) {
   main().catch(() => {}).finally(() => process.exit(0));

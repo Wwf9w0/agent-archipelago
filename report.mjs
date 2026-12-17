@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Bir Claude session'ının (ve agent'larının) durumunu Agent Bahçesi'ne bildirir.
+// Reports the state of a Claude session (and its agents) to Agent Archipelago.
 //
-//   node report.mjs init --name "Proje adı" [--cwd /yol]        -> yeni session açar, session=<id> yazar
+//   node report.mjs init --name "Project name" [--cwd /path]    -> opens a new session, prints session=<id>
 //   node report.mjs --session ID --agent A [--parent P] [--name N] [--role R] [--animal fox]
 //                   [--status working|thinking|waiting|idle|done|error]
 //                   [--task "..."] [--tool Bash] [--msg "..."] [--level error]
 //
-// --tool "" aracı temizler. Sunucu çalışmıyorsa otomatik başlatılır (--no-start ile kapatılır).
+// --tool "" clears the tool. If the server is not running it is started automatically (disable with --no-start).
 import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
@@ -68,22 +68,22 @@ if (cmd === 'init') {
   const name = typeof args.name === 'string' ? args.name : path.basename(cwd);
   const id = typeof args.session === 'string' ? slug(args.session) : `${slug(path.basename(cwd))}-${crypto.randomBytes(2).toString('hex')}`;
   append(id, {
-    session: id, agent: 'main', name: typeof args.agentname === 'string' ? args.agentname : 'Ana agent',
-    role: 'Ana session', status: 'working', sessionName: name, cwd,
+    session: id, agent: 'main', name: typeof args.agentname === 'string' ? args.agentname : 'Main agent',
+    role: 'Main session', status: 'working', sessionName: name, cwd,
     task: typeof args.task === 'string' ? args.task : '',
   });
   if (!args['no-start']) await ensureServer();
   console.log(`session=${id}`);
   console.log(`panel=http://127.0.0.1:${PORT}`);
 } else {
-  if (typeof args.session !== 'string') fail('--session gerekli (önce `init` çalıştır)');
+  if (typeof args.session !== 'string') fail('--session is required (run `init` first)');
   const id = slug(args.session);
   const ev = { session: id, agent: slug(typeof args.agent === 'string' ? args.agent : 'main') };
   if (typeof args.parent === 'string' && args.parent) ev.parent = slug(args.parent);
   for (const k of ['name', 'role', 'animal', 'task', 'msg', 'level', 'cwd']) if (typeof args[k] === 'string') ev[k] = args[k];
   if (args.tool !== undefined) ev.tool = args.tool === true ? '' : String(args.tool);
   if (args.status !== undefined) {
-    if (!STATUSES.includes(args.status)) fail(`geçersiz --status; şunlardan biri: ${STATUSES.join(', ')}`);
+    if (!STATUSES.includes(args.status)) fail(`invalid --status; must be one of: ${STATUSES.join(', ')}`);
     ev.status = args.status;
   }
   append(id, ev);

@@ -1,8 +1,8 @@
-// Proje ikonları: her oturumun klasöründen projenin kendi uygulama ikonunu bulur,
-// küçük bir kopyasını data/icons/ altına koyar ve orada saklar.
-// - Yeni oturum geldiğinde ilk kez klasörü görüldüğü an ikon aranır (ek bir adım gerekmez).
-// - İkon dosyası değişirse (mtime) kopya yenilenir; proje taşınsa/silinse de son kopya kalır.
-// - Yalnızca proje kökü içindeki resim dosyaları okunur; dışarıya hiçbir şey gönderilmez.
+// Project icons: finds the project's own app icon from each session's folder,
+// puts a small copy under data/icons/ and keeps it there.
+// - The icon is looked up the first time a new session's folder is seen (no extra step needed).
+// - If the icon file changes (mtime) the copy is refreshed; the last copy stays even if the project is moved/deleted.
+// - Only image files inside the project root are read; nothing is sent anywhere.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -12,7 +12,7 @@ const ICON_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico']);
 const ROOT_MARKERS = ['pubspec.yaml', 'package.json', 'project.godot', 'Cargo.toml', 'pyproject.toml', 'go.mod', 'Package.swift', '.git'];
 const SKIP_DIRS = new Set(['node_modules', '.git', 'build', 'dist', 'Pods', '.dart_tool', '.next', '.worktrees', 'DerivedData', '.gradle', 'vendor', 'target', '.venv', 'venv', '__pycache__', '.idea', '.vscode', 'coverage', 'tmp', '.cache']);
 const TTL = 60_000;
-// Flutter şablonunun hazır ikonları (md5). Projede başka ikon varsa bunlar atlanır.
+// Stock icons of the Flutter template (md5). They are skipped if the project has any other icon.
 const TEMPLATE_MD5 = new Set([
   '043119ef4faa026ff82bd03f241e5338', '13e9c72ec37fac220397aa819fa1ef2d', '1b3b1538136316263c7092951e923e9d',
   '2247a840b6ee72b8a069208af170e5b1', '2b1452c4c1bda6177b4fbbb832df217f', '36c0d7a7132bdde18898ffdfcfcdc4d2',
@@ -21,13 +21,13 @@ const TEMPLATE_MD5 = new Set([
   'a0a8db5985280b3679d99a820ae2db79', 'a2f8558fb1d42514111fbbb19fb67314', 'afe1b655b9f32da22f9a4301bb8e6ba8',
   'be8887071dd7ec39cb754d236aa9584f', 'c785f8932297af4acd5f5ccb7630f01c', 'e419d22a37bc40ba185aca1acb6d4ac6',
   'ac9a721a12bbc803b44f645561ecb1e1', '96e752610906ba2a93c65f8abe1645f1', '5dcef449791fa27946b3d35ad8803796',
-  // macOS şablonu
+  // macOS template
   '04e7b6ef05346c70b663ca1d97de3ad5', '0ad44039155424738917502c69667699', '3ded30823804caaa5ccc944067c54a36',
   '8bf511604bc6ed0a6aeb380c5113fdcf', '8e0ae58e362a6636bdfccbc04da2c58c', 'c9becc9105f8cabce934d20c7bfb6aac',
   'dfe2c93d1536ae02f085cc63faa3430e',
 ]);
 
-// Sık rastlanan, doğrudan bilinen yollar (önce bunlara bakılır)
+// Common, well-known paths (checked first)
 const CANDIDATES = [
   'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-83.5x83.5@2x.png',
   'ios/Runner/Assets.xcassets/AppIcon.appiconset/Icon-App-60x60@3x.png',
@@ -42,7 +42,7 @@ const CANDIDATES = [
   'src-tauri/icons/128x128@2x.png', 'src-tauri/icons/icon.png', 'build/icon.png', 'resources/icon.png',
   'icon.svg', 'icon.png',
 ];
-// Web ikonları en sona: Flutter gibi çatılar buraya çoğu zaman şablon ikonu koyar
+// Web icons last: frameworks like Flutter often put a template icon here
 const WEB_CANDIDATES = [
   'web/icons/Icon-192.png', 'web/icons/Icon-512.png',
   'public/apple-touch-icon.png', 'public/icon.png', 'public/icon.svg', 'public/logo.png', 'public/logo.svg', 'public/logo192.png',
@@ -55,7 +55,7 @@ export function createIcons(dataDir) {
   const dir = path.join(dataDir, 'icons');
   const indexFile = path.join(dir, 'index.json');
   fs.mkdirSync(dir, { recursive: true });
-  /** kök klasör -> { src, mtime, file, v } */
+  /** root folder -> { src, mtime, file, v } */
   let index = {};
   try { index = JSON.parse(fs.readFileSync(indexFile, 'utf8')) || {}; } catch {}
   const saveIndex = () => { try { fs.writeFileSync(indexFile, JSON.stringify(index, null, 1)); } catch {} };
@@ -71,14 +71,14 @@ export function createIcons(dataDir) {
     return cwd;
   }
 
-  /** PNG genişliği (başlıktan) — appiconset içinden uygun boyu seçmek için */
+  /** PNG width (from the header), used to pick a suitable size from an appiconset */
   function pngWidth(f) {
     try {
       const fd = fs.openSync(f, 'r'); const b = Buffer.alloc(24); fs.readSync(fd, b, 0, 24, 0); fs.closeSync(fd);
       return b.toString('ascii', 12, 16) === 'IHDR' ? b.readUInt32BE(16) : 0;
     } catch { return 0; }
   }
-  /** bir ikon setinden ~180px civarını (yoksa en büyüğünü) seç */
+  /** pick the ~180px one from an icon set (or the largest if none) */
   function bestOf(files) {
     const sized = files.map((f) => ({ f, w: path.extname(f).toLowerCase() === '.png' ? pngWidth(f) : 512 })).filter((x) => x.w);
     if (!sized.length) return files[0] || null;
@@ -86,7 +86,7 @@ export function createIcons(dataDir) {
     return (ok[0] || sized.sort((a, b) => b.w - a.w)[0]).f;
   }
 
-  /** proje ayar dosyalarında açıkça belirtilmiş ikon yolları (web manifest hariç) */
+  /** icon paths declared explicitly in project config files (excluding the web manifest) */
   function declared(root) {
     const out = [];
     const read = (f) => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch { return ''; } };
@@ -102,7 +102,7 @@ export function createIcons(dataDir) {
     if (gd) out.push(gd[1]);
     return out;
   }
-  /** web manifest içindeki ikonlar */
+  /** icons listed in the web manifest */
   function manifestIcons(root) {
     const out = [];
     const read = (f) => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch { return ''; } };
@@ -118,7 +118,7 @@ export function createIcons(dataDir) {
     return out;
   }
 
-  /** derinliği sınırlı tarama: *.appiconset ve Android mipmap ikonları */
+  /** depth-limited scan: *.appiconset and Android mipmap icons */
   function scan(root) {
     const sets = [], mips = [];
     let budget = 4000;
@@ -173,7 +173,7 @@ export function createIcons(dataDir) {
       || tryList(abs(manifestIcons(root))) || tryList(abs(WEB_CANDIDATES)) || fallback;
   }
 
-  /** küçük kopya üret: macOS'ta sips ile 160px PNG, olmazsa dosyanın kendisi */
+  /** make a small copy: a 160px PNG via sips on macOS, otherwise the file itself */
   function makeThumb(src, key) {
     const ext = path.extname(src).toLowerCase();
     for (const old of fs.readdirSync(dir)) if (old.startsWith(key + '.')) try { fs.unlinkSync(path.join(dir, old)); } catch {}
@@ -189,7 +189,7 @@ export function createIcons(dataDir) {
     return out;
   }
 
-  /** cwd için ikon kaydı: { file, v } ya da null */
+  /** icon record for a cwd: { file, v } or null */
   function forCwd(cwd) {
     if (!cwd || !path.isAbsolute(cwd)) return null;
     const hit = mem.get(cwd);
@@ -209,7 +209,7 @@ export function createIcons(dataDir) {
           rec = index[root] = { src, mtime, file, v: mtime.toString(36) };
           saveIndex();
         }
-      } else if (prev && fs.existsSync(prev.file)) rec = prev; // kaynak gitti: saklanan son kopyayı kullan
+      } else if (prev && fs.existsSync(prev.file)) rec = prev; // source is gone: use the last stored copy
     } catch {
       const prev = index[root];
       if (prev && fs.existsSync(prev.file)) rec = prev;

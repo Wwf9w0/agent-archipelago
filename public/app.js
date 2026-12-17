@@ -1,22 +1,26 @@
-// Agent Bahçesi — takımada arayüzü. Veri SSE ile gelir, 3B dünya js/world.js'te.
+// Agent Archipelago — the archipelago interface. Data arrives over SSE; the 3D world lives in js/world.js.
 import { World, Portrait, hash, toolStyle, STATUS_HEX } from './js/world.js';
-import { SPECIES, EMOJI, SPECIES_TR } from './js/animals.js';
+import { SPECIES, EMOJI } from './js/animals.js';
 import { phaseName } from './js/env.js';
 import { Sound } from './js/sound.js';
+import { t } from './js/strings.js';
 
-const STATUS_TR = { working: 'çalışıyor', thinking: 'düşünüyor', waiting: 'seni bekliyor', idle: 'boşta', done: 'bitti', error: 'hata', stale: 'sessiz' };
+const ST = (st) => t(`status.${st}`);
 const STATUS_ORDER = ['waiting', 'error', 'working', 'thinking', 'idle', 'done'];
 const STALE_MS = 120000;
 const LOG_ICON = { status: '●', tool: '🔧', msg: '💬', task: '🎯' };
-const LIGHT_TXT = { auto: 'Gerçek saat', day: 'Gündüz', sunset: 'Gün batımı', night: 'Gece' };
-const QUALITY_TXT = { auto: 'Otomatik', ultra: 'Ultra', high: 'Yüksek', low: 'Düşük' };
+const LIGHTS = ['auto', 'day', 'sunset', 'night'];
+const QUALITIES = ['auto', 'ultra', 'high', 'low'];
+const LIGHT_TXT = (v) => t(`light.${v}`);
+const QUALITY_TXT = (v) => t(`quality.${v}`);
+const speciesName = (sp) => t(`species.${sp}`);
 
-/** store: sunucudan gelen tüm kayıtlar. id -> { id, name, cwd, started, updated, agents: Map<id, agent> } */
+/** store: every record received from the server. id -> { id, name, cwd, started, updated, agents: Map<id, agent> } */
 const store = new Map();
-/** sessions: ekranda gösterilen güncel görünüm (store'dan türetilir; bitmiş/eskimiş alt agent'lar ayıklanır) */
+/** sessions: the current view shown on screen (derived from store; finished or stale subagents are filtered out) */
 const sessions = new Map();
-const DONE_SHOW_MS = 90_000;     // biten agent kutlaması görünsün diye kısa süre kalır, sonra kaybolur
-const GONE_MS = 30 * 60_000;     // bu kadar süredir ses vermeyen alt agent artık çalışmıyor sayılır
+const DONE_SHOW_MS = 90_000;     // a finished agent stays briefly so its celebration is visible, then disappears
+const GONE_MS = 30 * 60_000;     // a subagent silent for this long is no longer considered running
 const speciesCache = new Map();
 const speciesUsed = new Map();
 let selSid = null;
@@ -31,7 +35,7 @@ const splitKey = (k) => { const i = k.indexOf('/'); return [k.slice(0, i), k.sli
 const isStale = (a) => (a.status === 'working' || a.status === 'thinking') && Date.now() - a.updated > STALE_MS;
 const effStatus = (a) => (isStale(a) ? 'stale' : a.status);
 
-/** Bu agent şu anki durumun parçası mı? Ana agent her zaman; alt agent yalnız hâlâ iş başındaysa. */
+/** Is this agent part of the current state? The main agent always is; a subagent only while it is still at work. */
 function isCurrent(s, a, now) {
   if (!a.parent || a.parent === a.id || !s.agents.has(a.parent)) return true;
   if (selAgent && selAgent.sid === s.id && selAgent.aid === a.id) return true;
@@ -40,7 +44,7 @@ function isCurrent(s, a, now) {
   return now - a.updated < GONE_MS;
 }
 const viewCache = new Map();
-/** store -> sessions: gizlenen agent sayısı s.hidden'da tutulur */
+/** store -> sessions: the number of hidden agents is kept in s.hidden */
 function rebuildView() {
   const now = Date.now();
   sessions.clear();
@@ -48,7 +52,7 @@ function rebuildView() {
     const keep = new Set();
     for (const a of s.agents.values()) {
       if (!settings.showDone && !isCurrent(s, a, now)) continue;
-      // görünen agent'ın ataları da görünür kalır (ağaç kopmasın)
+      // ancestors of a visible agent stay visible too (so the tree stays connected)
       for (let x = a, i = 0; x && !keep.has(x.id) && i < 32; x = s.agents.get(x.parent), i++) keep.add(x.id);
     }
     const v = viewCache.get(sid) || {};
@@ -61,18 +65,26 @@ function rebuildView() {
   }
   for (const sid of [...viewCache.keys()]) if (!store.has(sid)) viewCache.delete(sid);
 }
-const clock = (ts) => new Date(ts).toLocaleTimeString('tr-TR', { hour12: false });
-const lc = (s) => String(s || '').toLocaleLowerCase('tr');
+const clock = (ts) => new Date(ts).toLocaleTimeString('en-US', { hour12: false });
+const hm = (ts) => new Date(ts).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+const lc = (s) => String(s || '').toLowerCase();
 function rel(ts) {
   const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
-  if (s < 5) return 'şimdi';
-  if (s < 60) return `${s} sn`;
-  if (s < 3600) return `${Math.floor(s / 60)} dk`;
-  if (s < 86400) return `${Math.floor(s / 3600)} sa`;
-  return `${Math.floor(s / 86400)} gün`;
+  if (s < 5) return t('time.now');
+  if (s < 60) return t('time.s', s);
+  if (s < 3600) return t('time.m', Math.floor(s / 60));
+  if (s < 86400) return t('time.h', Math.floor(s / 3600));
+  return t('time.d', Math.floor(s / 86400));
 }
-const ago = (ts) => (rel(ts) === 'şimdi' ? 'şimdi' : `${rel(ts)} önce`);
-const dur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s} sn` : s < 3600 ? `${Math.floor(s / 60)} dk` : `${(s / 3600).toFixed(1)} sa`; };
+const ago = (ts) => { const r = rel(ts); return r === t('time.now') ? r : t('time.ago', r); };
+const dur = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? t('time.s', s) : s < 3600 ? t('time.m', Math.floor(s / 60)) : t('time.h', (s / 3600).toFixed(1)); };
+// Server-side status notes: "joined" and "old → new" are translated; anything else is shown as is.
+function statusText(x) {
+  if (!x) return '';
+  if (x === 'joined') return t('log.joined');
+  const m = /^(\w+) → (\w+)$/.exec(x);
+  return m ? `${ST(m[1])} → ${ST(m[2])}` : x;
+}
 const tail = (p) => (p ? p.split('/').filter(Boolean).slice(-2).join('/') : '');
 
 function speciesFor(sid, a) {
@@ -91,10 +103,10 @@ function speciesFor(sid, a) {
 }
 const emojiOf = (sid, a) => EMOJI[speciesFor(sid, a)] || '🐾';
 const isRootAgent = (s, a) => !a.parent || !s.agents.has(a.parent) || a.parent === a.id;
-// Adı olmayan alt agent'lar (yalnız kimliği bilinen) okunur bir ad alır: "Kaşif 1", "Yardımcı 2".
-const TYPE_TR = { 'general-purpose': 'Yardımcı', Explore: 'Kaşif', Plan: 'Planlayıcı', fork: 'Kopya', 'claude-code-guide': 'Rehber', 'web-fetch': 'Web okuyucu', 'statusline-setup': 'Ayarcı' };
-const rawLooking = (a) => { const n = a.rawName; return !n || n === a.id || /^[0-9a-f]{10,}$/i.test(n) || n === a.role || n === 'alt agent'; };
-// "cc-proje-1a2b3c4d" gibi kimlik biçimli proje adlarını sadeleştir
+// Unnamed subagents (only an id is known) get a readable name: "Explorer 1", "Helper 2".
+const typeLabel = (role) => { if (!role) return t('type.fallback'); const k = `type.${role}`; const v = t(k); return v === k ? role : v; };
+const rawLooking = (a) => { const n = a.rawName; return !n || n === a.id || /^[0-9a-f]{10,}$/i.test(n) || n === a.role || n === 'subagent'; };
+// tidy up id-like project names such as "cc-project-1a2b3c4d"
 function tidySession(s) {
   if (!s.name || s.name === s.id) s.name = String(s.id).replace(/^cc-/, '').replace(/-[0-9a-f]{6,}$/i, '') || s.id;
 }
@@ -105,23 +117,23 @@ function nameAgents(s) {
     if (a.rawName === undefined) a.rawName = a.name;
     if (!a.parent) { a.name = !a.rawName || a.rawName === 'main' || a.rawName === a.id ? 'Claude' : a.rawName; continue; }
     if (!rawLooking(a)) { a.name = a.rawName; continue; }
-    const label = TYPE_TR[a.role] || a.role || 'Alt agent';
+    const label = typeLabel(a.role);
     count[label] = (count[label] || 0) + 1;
     a.name = `${label} ${count[label]}`;
   }
 }
 const agentOf = (k) => { const [sid, aid] = splitKey(k); const s = sessions.get(sid); return s && s.agents.get(aid) ? { s, a: s.agents.get(aid) } : null; };
 
-/* ---------------- ayarlar ---------------- */
+/* ---------------- settings ---------------- */
 const settings = Object.assign({ quality: 'auto', light: 'auto', sound: false, notify: false, cinematic: true, showDone: false }, JSON.parse(localStorage.getItem('ab-settings') || '{}'));
 const urlQ = new URLSearchParams(location.search).get('q');
 if (urlQ) settings.quality = urlQ;
 const urlL = new URLSearchParams(location.search).get('light'); // ?light=day|sunset|night
-if (urlL in LIGHT_TXT) settings.light = urlL;
+if (LIGHTS.includes(urlL)) settings.light = urlL;
 const saveSettings = () => localStorage.setItem('ab-settings', JSON.stringify(settings));
 const sound = new Sound();
 
-/* ---------------- dünya ---------------- */
+/* ---------------- world ---------------- */
 const world = new World($('map'), {
   onPickAgent: (sid, aid) => selectAgent(sid, aid),
   onPickIsland: (sid) => selectProject(sid),
@@ -132,12 +144,12 @@ const world = new World($('map'), {
   },
   onToast: (t) => toast(t),
   onSound: (k) => sound.play(k),
-  onQuality: (q) => { toast(`Akıcılık için kalite ${QUALITY_TXT[q].toLowerCase()} seviyeye alındı`); renderFps(); },
+  onQuality: (q) => { toast(t('quality.dropped', QUALITY_TXT(q))); renderFps(); },
 });
-globalThis.agentBahcesi = world; // tarayıcı konsolundan incelemek için
+globalThis.agentArchipelago = world; // for inspection from the browser console
 let portrait = null;
 
-/* ---------------- veri ---------------- */
+/* ---------------- data ---------------- */
 function loadSnapshot(list) {
   store.clear();
   for (const s of list) { const x = { ...s, agents: new Map(s.agents.map((a) => [a.id, a])) }; nameAgents(x); store.set(s.id, x); }
@@ -175,7 +187,7 @@ function applyUpdate({ session, agent, logs }) {
   if (selAgent && selAgent.sid === session.id && selAgent.aid === agent.id) appendDrawerLogs(logs);
 }
 
-/** Olaylara 3B tepkiler: konuşma balonu, ses, bildirim. */
+/** 3D reactions to events: speech bubble, sound, notification. */
 function react(s, a, logs, prev) {
   const say = (t, k, p) => world.say(s.id, a.id, t, k, p);
   if (!prev) sound.play('arrive');
@@ -187,18 +199,18 @@ function react(s, a, logs, prev) {
   if (prev && prev !== a.status) {
     if (a.status === 'waiting') {
       const m = [...logs].reverse().find((e) => e.type === 'msg');
-      say(m ? m.text : 'Onayını bekliyorum ✋', 'waiting', true);
+      say(m ? m.text : t('say.waiting'), 'waiting', true);
       sound.play('waiting');
       if (settings.notify && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-        const n = new Notification(`${emojiOf(s.id, a)} ${a.name} seni bekliyor`, { body: `${s.name || s.id}${m ? `\n${m.text}` : ''}`, tag: key(s.id, a.id) });
+        const n = new Notification(`${emojiOf(s.id, a)} ${t('notify.waiting', a.name)}`, { body: `${s.name || s.id}${m ? `\n${m.text}` : ''}`, tag: key(s.id, a.id) });
         n.onclick = () => { window.focus(); selectAgent(s.id, a.id); n.close(); };
       }
-    } else if (a.status === 'done') { if (!logs.some((e) => e.type === 'msg')) say('Bitti! 🎉', 'done'); sound.play('done'); }
+    } else if (a.status === 'done') { if (!logs.some((e) => e.type === 'msg')) say(t('say.done'), 'done'); sound.play('done'); }
     else if (a.status === 'error') sound.play('error');
   }
 }
 
-/* ---------------- çizim ---------------- */
+/* ---------------- rendering ---------------- */
 let raf = 0;
 function scheduleRender() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; renderNow(); }); }
 function renderNow() {
@@ -211,7 +223,7 @@ function renderNow() {
   if (hoverKey) showHoverCard(hoverKey, true);
   $('empty').hidden = sessions.size > 0;
   const waiting = [...sessions.values()].reduce((n, s) => n + [...s.agents.values()].filter((a) => a.status === 'waiting').length, 0);
-  document.title = waiting ? `(${waiting}) ✋ Agent Bahçesi` : 'Agent Bahçesi';
+  document.title = waiting ? `(${waiting}) ✋ Agent Archipelago` : 'Agent Archipelago';
 }
 
 function countsOf(agents) {
@@ -221,15 +233,15 @@ function countsOf(agents) {
 }
 
 const projEls = new Map();
-/** proje durumu: bekleyen/hatalı → 'wait' (kırmızı), çalışan → 'run' (yeşil), duran → 'stop' (gri) */
+/** project state: waiting/error → 'wait' (red), working → 'run' (green), stopped → 'stop' (gray) */
 function projState(agents) {
   const c = countsOf(agents);
   if ((c.waiting || 0) + (c.error || 0)) return 'wait';
   return (c.working || 0) + (c.thinking || 0) ? 'run' : 'stop';
 }
 const STATE_RANK = { run: 0, wait: 1, stop: 2 };
-/** Sıra: çalışanlar en üstte, sonra onay bekleyenler, en altta duranlar.
- *  Grup içinde: çalışanlar başlama zamanına göre (yerinde sabit dursun diye), ötekiler son hareketine göre (en yeni üstte). */
+/** Order: working projects on top, then those waiting for approval, stopped ones at the bottom.
+ *  Within a group: working ones by start time (so they stay put), the others by last activity (newest first). */
 const orderedSessions = () => [...sessions.values()]
   .map((s) => ({ s, st: projState([...s.agents.values()]) }))
   .sort((x, y) => STATE_RANK[x.st] - STATE_RANK[y.st]
@@ -250,7 +262,7 @@ function renderProjects() {
     projEls.set('', all);
   }
   const allAgents = list.flatMap((s) => [...s.agents.values()]);
-  fillProj(all, { name: 'Tüm takımada', sub: `${list.length} ada · ${allAgents.length} agent`, icon: '🗺️', agents: allAgents, when: null, sel: !selSid, n: 0 });
+  fillProj(all, { name: t('proj.all'), sub: t('proj.allSub', list.length, allAgents.length), icon: '🗺️', agents: allAgents, when: null, sel: !selSid, n: 0 });
   const order = [all];
   list.forEach((s, i) => {
     let item = projEls.get(s.id);
@@ -265,7 +277,7 @@ function renderProjects() {
     order.push(item);
   });
   for (const [k, e] of projEls) if (k && !sessions.has(k)) { e.remove(); projEls.delete(k); }
-  // sıra değiştiyse satırlar yeni yerlerine kayarak geçsin (FLIP)
+  // if the order changed, rows slide into their new places (FLIP)
   const changed = order.some((e, i) => nav.children[i] !== e);
   if (!changed) return;
   const before = new Map(order.filter((e) => e.isConnected).map((e) => [e, e.getBoundingClientRect().top]));
@@ -280,7 +292,7 @@ function renderProjects() {
   }
 }
 
-// proje ikonu önbelleği: sürüm değişmedikçe aynı <img> tekrar kullanılır (yanıp sönme olmaz)
+// project icon cache: the same <img> is reused until the version changes (no flicker)
 const projIcons = new Map(); // sid -> { v, img, failed }
 function projIcon(sid, v) {
   if (!v) return null;
@@ -295,7 +307,7 @@ function projIcon(sid, v) {
   }
   return r.failed ? null : r.img;
 }
-const monogram = (name) => (String(name).replace(/^[^\p{L}\p{N}]+/u, '').match(/[\p{L}\p{N}]/gu) || ['?']).slice(0, 1).join('').toLocaleUpperCase('tr');
+const monogram = (name) => (String(name).replace(/^[^\p{L}\p{N}]+/u, '').match(/[\p{L}\p{N}]/gu) || ['?']).slice(0, 1).join('').toUpperCase();
 
 function fillProj(item, { sid, name, sub, icon, agents, when, sel, n, iconV }) {
   const c = countsOf(agents);
@@ -307,22 +319,22 @@ function fillProj(item, { sid, name, sub, icon, agents, when, sel, n, iconV }) {
   item.classList.toggle('alert', state === 'wait');
   item.classList.remove('p-run', 'p-wait', 'p-stop');
   if (sid) item.classList.add(`p-${state}`);
-  const stateTxt = { wait: 'Bekliyor', run: 'Çalışıyor', stop: 'Durdu' }[state];
+  const stateTxt = t(`proj.${state}`);
   item.title = sid ? `${name} — ${stateTxt}\n${sub}` : name;
   const sum = el('span', 'p-sub');
   const bits = [];
   if (sid) bits.push(el('b', 'p-state', stateTxt));
-  if (waiting) bits.push(document.createTextNode(`${waiting} seni bekliyor`));
-  if (errors) bits.push(document.createTextNode(`${errors} hata`));
-  if (active) bits.push(document.createTextNode(`${active} çalışıyor`));
-  if (!sid && !waiting && !errors && !active) bits.push(document.createTextNode(!agents.length ? 'boş' : allDone ? 'hepsi bitti' : 'sakin'));
-  bits.push(document.createTextNode(`${agents.length} agent`));
+  if (waiting) bits.push(document.createTextNode(t('proj.nWaiting', waiting)));
+  if (errors) bits.push(document.createTextNode(t('proj.nErrors', errors)));
+  if (active) bits.push(document.createTextNode(t('proj.nActive', active)));
+  if (!sid && !waiting && !errors && !active) bits.push(document.createTextNode(t(!agents.length ? 'proj.empty' : allDone ? 'proj.allDone' : 'proj.calm')));
+  bits.push(document.createTextNode(t('proj.nAgents', agents.length)));
   bits.forEach((b, i) => { if (i) sum.append(document.createTextNode(' · ')); sum.append(b); });
   let ico;
   if (!sid) ico = el('span', 'p-ico', icon);
   else {
-    // projenin kendi uygulama ikonu (sunucu yeni oturumda kendisi bulur, ?v= ile sürümlenir);
-    // ikon yoksa baş harfli avatar. Köşedeki nokta durumu gösterir.
+    // the project's own app icon (the server finds it for each new session, versioned with ?v=);
+    // without an icon, a monogram avatar. The corner dot shows the state.
     const img = projIcon(sid, iconV);
     ico = el('span', `p-ico p-dot ${img ? 'has-img' : 'mono'}`);
     ico.setAttribute('aria-hidden', 'true');
@@ -339,11 +351,11 @@ function fillProj(item, { sid, name, sub, icon, agents, when, sel, n, iconV }) {
   if (n && n <= 9) parts.push(el('span', 'p-key', String(n)));
   if (sid) {
     const x = el('button', 'p-x', '×');
-    x.title = 'Bu projeyi listeden ve diskten kaldır';
-    x.setAttribute('aria-label', `${name} projesini kaldır`);
+    x.title = t('proj.removeTitle');
+    x.setAttribute('aria-label', t('proj.removeAria', name));
     x.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (confirm(`"${name}" projesinin kayıtları silinsin mi?`)) fetch(`/api/clear?session=${encodeURIComponent(sid)}`, { method: 'POST' });
+      if (confirm(t('proj.confirmRemove', name))) fetch(`/api/clear?session=${encodeURIComponent(sid)}`, { method: 'POST' });
     });
     parts.push(x);
   }
@@ -368,7 +380,7 @@ function renderAgents() {
   const s = selSid && sessions.get(selSid);
   head.hidden = ul.hidden = !s;
   if (!s) return;
-  $('agentsTitle').textContent = `${s.name || s.id} adası`;
+  $('agentsTitle').textContent = t('agents.title', s.name || s.id);
   $('agentCount').textContent = String(s.agents.size);
   const want = new Set();
   treeRows(s).forEach(([a, d], i) => {
@@ -393,13 +405,13 @@ function renderAgents() {
     b.style.setProperty('--depth', d);
     b.style.setProperty('--branch', d ? 1 : 0);
     const parts = [el('span', 'e', emojiOf(s.id, a)), el('span', 'n', `${a.name}${isRootAgent(s, a) ? ' 👑' : ''}`)];
-    parts.push(el('span', 's', a.tool && a.status === 'working' ? a.tool : STATUS_TR[st]));
+    parts.push(el('span', 's', a.tool && a.status === 'working' ? a.tool : ST(st)));
     parts.push(el('i', 'd'));
     b.replaceChildren(...parts);
     if (ul.children[i] !== li) ul.insertBefore(li, ul.children[i] || null);
   });
   for (const [k, li] of agentEls) if (!want.has(k)) { li.remove(); agentEls.delete(k); }
-  // gizlenen bitmiş agent'lar için tek satırlık not
+  // one-line note about hidden finished agents
   if (!hiddenLi) {
     hiddenLi = el('li', 'ag-hidden');
     const b = el('button', 'link');
@@ -409,8 +421,8 @@ function renderAgents() {
   }
   const n = settings.showDone ? [...s.agents.values()].filter((a) => !isCurrent(store.get(s.id) || s, a, Date.now())).length : s.hidden;
   if (n) {
-    hiddenLi.firstChild.textContent = settings.showDone ? `${n} bitmiş agent da gösteriliyor · ` : `${n} bitmiş agent gizli · `;
-    hiddenLi.lastChild.textContent = settings.showDone ? 'gizle' : 'göster';
+    hiddenLi.firstChild.textContent = t(settings.showDone ? 'agents.shown' : 'agents.hidden', n);
+    hiddenLi.lastChild.textContent = t(settings.showDone ? 'agents.hide' : 'agents.show');
     ul.append(hiddenLi);
   } else hiddenLi.remove();
 }
@@ -420,7 +432,7 @@ function renderHud() {
   const c = $('crumbs');
   const parts = [];
   const crumb = (text, on, cur) => { const b = el('button', cur ? 'cur' : '', text); b.addEventListener('click', on); return b; };
-  parts.push(crumb('🗺️ Takımada', () => selectProject(null), !selSid));
+  parts.push(crumb(t('crumb.all'), () => selectProject(null), !selSid));
   const s = selSid && sessions.get(selSid);
   if (s) {
     parts.push(el('span', 'sep', '›'), crumb(s.name || s.id, () => { closeDrawer(); selectProject(s.id); }, !selAgent));
@@ -431,14 +443,14 @@ function renderHud() {
   const agents = s ? [...s.agents.values()] : [...sessions.values()].flatMap((x) => [...x.agents.values()]);
   const counts = countsOf(agents);
   const stats = $('stats');
-  const sig = STATUS_ORDER.map((st) => counts[st] || 0).join();
+  const sig = `${STATUS_ORDER.map((st) => counts[st] || 0).join()}`;
   if (stats.dataset.sig === sig) return;
   stats.dataset.sig = sig;
   stats.textContent = '';
   for (const st of STATUS_ORDER) {
     if (!counts[st]) continue;
     const chip = el('span', `stat st-${st}`);
-    chip.append(el('i'), el('b', null, String(counts[st])), document.createTextNode(STATUS_TR[st]));
+    chip.append(el('i'), el('b', null, String(counts[st])), document.createTextNode(ST(st)));
     stats.append(chip);
   }
 }
@@ -448,12 +460,13 @@ function renderClock() {
   const ph = phaseName(h);
   $('clockIco').textContent = ph.icon;
   const hh = Math.floor(h), mm = Math.floor((h - hh) * 60);
-  $('clockTxt').textContent = settings.light === 'auto' ? new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-  $('clockPh').textContent = settings.light === 'auto' ? ph.name : `${ph.name} · sabit`;
+  $('clockTxt').textContent = settings.light === 'auto' ? hm(Date.now()) : `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+  const name = t(`phase.${ph.id}`);
+  $('clockPh').textContent = settings.light === 'auto' ? name : `${name} · ${t('clock.fixed')}`;
 }
-function renderFps() { if (world.fps) $('fps').textContent = `${Math.round(world.fps.value)} fps · ${QUALITY_TXT[world.qualityName]}${settings.quality === 'auto' ? ' (oto)' : ''}`; }
+function renderFps() { if (world.fps) $('fps').textContent = `${Math.round(world.fps.value)} fps · ${QUALITY_TXT(world.qualityName)}${settings.quality === 'auto' ? ` ${t('fps.auto')}` : ''}`; }
 
-/* ---------------- seçim ---------------- */
+/* ---------------- selection ---------------- */
 function setHash() {
   const h = new URLSearchParams();
   if (selSid) h.set('p', selSid);
@@ -487,14 +500,14 @@ function selectAgent(sid, aid, intro) {
   if (!intro) sound.play('select');
 }
 
-/* ---------------- çekmece ---------------- */
+/* ---------------- drawer ---------------- */
 const drawerInset = () => (innerWidth < 860 ? 0 : Math.min(470, innerWidth));
 function openDrawer() {
   const s = sessions.get(selAgent.sid), a = s.agents.get(selAgent.aid);
   $('drawer').hidden = false;
   document.body.classList.add('drawer-open');
   world.setRightInset(drawerInset());
-  if (!portrait) { try { portrait = new Portrait($('portrait')); world.portrait = portrait; } catch { /* WebGL yoksa portresiz */ } }
+  if (!portrait) { try { portrait = new Portrait($('portrait')); world.portrait = portrait; } catch { /* no WebGL: no portrait */ } }
   portrait?.set(speciesFor(s.id, a), isRootAgent(s, a), a.id);
   const log = $('dLog');
   log.textContent = '';
@@ -511,24 +524,24 @@ function refreshDrawer() {
   if (portrait) portrait.status = st === 'stale' ? 'idle' : a.status;
   $('drawer').style.setProperty('--hc', `#${(STATUS_HEX[a.status] || 0x38bdf8).toString(16).padStart(6, '0')}`);
   $('dName').textContent = a.name;
-  $('dRole').textContent = a.role || `${SPECIES_TR[speciesFor(s.id, a)]}${isRootAgent(s, a) ? ' · ana agent' : ''}`;
-  const badges = [el('span', `badge st st-${st}`, STATUS_TR[st])];
+  $('dRole').textContent = a.role || `${speciesName(speciesFor(s.id, a))}${isRootAgent(s, a) ? ` · ${t('drawer.mainAgent')}` : ''}`;
+  const badges = [el('span', `badge st st-${st}`, ST(st))];
   if (a.tool && a.status === 'working') badges.push(el('span', 'badge tool', a.tool));
-  badges.push(el('span', 'badge', `son hareket ${ago(a.updated)}`));
+  badges.push(el('span', 'badge', t('drawer.lastSeen', ago(a.updated))));
   $('dBadges').replaceChildren(...badges);
 
   const m = $('dMeta');
   m.textContent = '';
   const row = (k, v) => { m.append(el('div', 'k', k)); const d = el('div', 'v'); if (typeof v === 'string') d.textContent = v; else d.append(...v); m.append(d); };
   const link = (id) => { const o = s.agents.get(id); const b = el('button', 'link', `${o ? emojiOf(s.id, o) : ''} ${o?.name || id}`); b.addEventListener('click', () => selectAgent(s.id, id)); return b; };
-  if (a.task) row('Görev', a.task);
-  row('Proje', s.name || s.id);
-  if (s.cwd) row('Klasör', s.cwd);
-  if (!isRootAgent(s, a)) row('Bağlı olduğu', [link(a.parent)]);
+  if (a.task) row(t('drawer.task'), a.task);
+  row(t('drawer.project'), s.name || s.id);
+  if (s.cwd) row(t('drawer.folder'), s.cwd);
+  if (!isRootAgent(s, a)) row(t('drawer.parent'), [link(a.parent)]);
   const kids = [...s.agents.values()].filter((x) => x.parent === a.id && x.id !== a.id);
-  if (kids.length) row('Alt agent', kids.map((k) => link(k.id)));
-  row('Başladı', `${clock(a.started)} · ${ago(a.started)}`);
-  if (a.name !== a.rawName || a.role) row('Kimlik', `${a.id}${a.role ? ` · ${a.role}` : ''}`);
+  if (kids.length) row(t('drawer.children'), kids.map((k) => link(k.id)));
+  row(t('drawer.started'), `${clock(a.started)} · ${ago(a.started)}`);
+  if (a.name !== a.rawName || a.role) row(t('drawer.id'), `${a.id}${a.role ? ` · ${a.role}` : ''}`);
   renderActivity(a);
 }
 
@@ -544,7 +557,7 @@ function renderActivity(a) {
     bins[Math.min(35, Math.floor((1 - t / span) * 36))]++;
     n++;
   }
-  $('dActSum').textContent = `${n} olay · son ${Math.round(span / 60000)} dk`;
+  $('dActSum').textContent = t('drawer.actSum', n, Math.round(span / 60000));
   const max = Math.max(1, ...bins);
   const W = 400, H = 52;
   const pts = bins.map((v, i) => [(i / 35) * W, H - 4 - (v / max) * (H - 10)]);
@@ -556,7 +569,7 @@ function renderActivity(a) {
     <path d="${d} L${W},${H} L0,${H} Z" fill="url(#sg)"/><path d="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
     <circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="${col}"><animate attributeName="r" values="3;5;3" dur="1.6s" repeatCount="indefinite"/></circle>`;
 
-  // durum şeridi
+  // status ribbon
   const seg = [];
   for (const e of logs) if (e.type === 'status' && e.status) seg.push([e.ts, e.status]);
   if (!seg.length) seg.push([a.started, a.status]);
@@ -567,7 +580,7 @@ function renderActivity(a) {
     const end = i + 1 < seg.length ? seg[i + 1][0] : now;
     const i2 = el('i', `st-${st}`);
     i2.style.flex = String(Math.max(0.004, (end - ts) / total));
-    i2.title = `${STATUS_TR[st] || st} · ${dur(end - ts)} (${clock(ts)})`;
+    i2.title = `${ST(st)} · ${dur(end - ts)} (${clock(ts)})`;
     rib.append(i2);
   });
 
@@ -575,7 +588,7 @@ function renderActivity(a) {
   seg.forEach(([ts, st], i) => { const end = i + 1 < seg.length ? seg[i + 1][0] : now; tot[st] = (tot[st] || 0) + (end - ts); });
   $('dRibbonKey').replaceChildren(...STATUS_ORDER.filter((st) => tot[st]).map((st) => {
     const sp = el('span', `st-${st}`);
-    sp.append(el('i'), document.createTextNode(STATUS_TR[st]), el('b', null, dur(tot[st])));
+    sp.append(el('i'), document.createTextNode(ST(st)), el('b', null, dur(tot[st])));
     return sp;
   }));
   sparkData = { bins, span, now, pts };
@@ -601,7 +614,7 @@ $('dSpark').addEventListener('pointermove', (e) => {
   const t1 = now - span * (1 - (i + 1) / 36), t0 = now - span * (1 - i / 36);
   const tip = $('dSparkTip');
   tip.hidden = false;
-  tip.textContent = `${bins[i]} olay · ${new Date(t0).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}–${new Date(t1).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
+  tip.textContent = t('drawer.sparkTip', bins[i], hm(t0), hm(t1));
   tip.style.left = `${(i / 35) * 100}%`;
   let x = svg.querySelector('.spark-x');
   if (!x) { x = document.createElementNS('http://www.w3.org/2000/svg', 'line'); x.setAttribute('class', 'spark-x'); svg.append(x); }
@@ -615,8 +628,8 @@ function logRow(e, fresh) {
   if (e.type === 'status' && e.status) ic.style.color = `var(--c-${e.status})`;
   const body = el('div', 'body');
   if (e.type === 'tool') { body.append(el('span', 'tool-name', e.tool)); if (e.text) body.append(document.createTextNode(e.text)); }
-  else if (e.type === 'status') body.textContent = e.status ? `${STATUS_TR[e.status] || e.status} — ${e.text}` : e.text;
-  else if (e.type === 'task') body.textContent = `Görev: ${e.text}`;
+  else if (e.type === 'status') body.textContent = e.status ? `${ST(e.status)} — ${statusText(e.text)}` : statusText(e.text);
+  else if (e.type === 'task') body.textContent = t('log.task', e.text);
   else body.textContent = e.text;
   li.append(el('time', null, clock(e.ts)), ic, body);
   return li;
@@ -650,7 +663,7 @@ $('dFilters').addEventListener('click', (e) => {
   $('dLog').dataset.f = b.dataset.f;
 });
 
-/* ---------------- hover kartı ---------------- */
+/* ---------------- hover card ---------------- */
 let pointer = { x: 0, y: 0 };
 $('map').addEventListener('pointermove', (e) => {
   const r = $('map').getBoundingClientRect();
@@ -673,14 +686,14 @@ function showHoverCard(k, refresh) {
   hc.className = `hovercard glass st-${st}`;
   hc.innerHTML = '';
   const head = el('div', 'hc-head');
-  const t = el('div');
-  t.append(el('div', 'hc-n', a.name), el('div', 'hc-r', a.role || SPECIES_TR[speciesFor(s.id, a)]));
-  head.append(el('span', 'hc-e', emojiOf(s.id, a)), t, el('span', 'hc-st', STATUS_TR[st]));
+  const tt = el('div');
+  tt.append(el('div', 'hc-n', a.name), el('div', 'hc-r', a.role || speciesName(speciesFor(s.id, a))));
+  head.append(el('span', 'hc-e', emojiOf(s.id, a)), tt, el('span', 'hc-st', ST(st)));
   hc.append(head);
   const row = (label, text) => { if (!text) return; const r = el('div', 'hc-row'); r.append(el('b', null, `${label} `), document.createTextNode(text)); hc.append(r); };
-  row('Görev:', a.task);
-  if (a.tool && a.status === 'working') row('Araç:', a.tool);
-  row('Son söz:', lastMsg?.text);
+  row(t('hover.task'), a.task);
+  if (a.tool && a.status === 'working') row(t('hover.tool'), a.tool);
+  row(t('hover.last'), lastMsg?.text);
   const f = el('div', 'hc-foot');
   f.append(el('span', null, s.name || s.id), el('span', null, ago(a.updated)));
   hc.append(f);
@@ -688,7 +701,7 @@ function showHoverCard(k, refresh) {
   placeCard(hc);
 }
 
-/* ---------------- mini harita ---------------- */
+/* ---------------- minimap ---------------- */
 const mm = $('minimap');
 const mmCtx = mm.getContext('2d');
 let mmMap = null;
@@ -743,7 +756,7 @@ mm.addEventListener('click', (e) => {
   if (hit) selectProject(hit.sid); else world.flyToPoint(x, z);
 });
 
-/* ---------------- canlı akış ---------------- */
+/* ---------------- live feed ---------------- */
 function pushFeed(s, a, logs, prev) {
   if (!logs.length) return;
   let pick = null;
@@ -759,8 +772,8 @@ function pushFeed(s, a, logs, prev) {
   const x = el('span', 'x');
   x.append(el('b', null, a.name));
   if (e.type === 'tool') { x.append(el('code', null, e.tool)); x.append(document.createTextNode(e.text || '')); }
-  else if (e.type === 'status') x.append(document.createTextNode(e.status === 'waiting' ? 'seni bekliyor ✋' : e.status === 'done' ? 'işini bitirdi 🎉' : e.status === 'error' ? 'hata verdi' : STATUS_TR[e.status] || e.text));
-  else if (e.type === 'task') x.append(document.createTextNode(`yeni görev: ${e.text}`));
+  else if (e.type === 'status') x.append(document.createTextNode(e.status === 'waiting' ? t('feed.waiting') : e.status === 'done' ? t('feed.done') : e.status === 'error' ? t('feed.error') : e.status ? ST(e.status) : statusText(e.text)));
+  else if (e.type === 'task') x.append(document.createTextNode(t('feed.task', e.text)));
   else x.append(document.createTextNode(e.text));
   li.title = `${s.name || s.id} · ${a.name}`;
   li.append(el('span', 'e', emojiOf(s.id, a)), x, el('time', null, clock(e.ts)));
@@ -780,7 +793,7 @@ function toast(text) {
   toastT = setTimeout(() => { t.hidden = true; }, 2600);
 }
 
-/* ---------------- komut paleti ---------------- */
+/* ---------------- command palette ---------------- */
 let palItems = [], palIdx = 0;
 function score(q, text) {
   if (!q) return 1;
@@ -805,33 +818,33 @@ function buildPalette() {
     const st = effStatus(a);
     const sc = Math.max(score(q, a.name), score(q, a.task) - 20, score(q, a.role) - 25);
     if (sc < 0) continue;
-    items.push({ grp: st === 'waiting' && !q ? 'Seni bekleyenler' : 'Agent\'lar', e: emojiOf(s.id, a), n: a.name, sub: `${s.name || s.id} · ${STATUS_TR[st]}${a.task ? ` · ${a.task}` : ''}`, st, sc: sc + (st === 'waiting' ? 50 : 0), run: () => selectAgent(s.id, a.id) });
+    items.push({ grp: st === 'waiting' && !q ? 'waiting' : 'agents', e: emojiOf(s.id, a), n: a.name, sub: `${s.name || s.id} · ${ST(st)}${a.task ? ` · ${a.task}` : ''}`, st, sc: sc + (st === 'waiting' ? 50 : 0), run: () => selectAgent(s.id, a.id) });
   }
   for (const s of orderedSessions()) {
     const sc = Math.max(score(q, s.name || s.id), score(q, s.cwd) - 30);
     if (sc < 0) continue;
-    items.push({ grp: 'Projeler', e: '🏝️', icon: s.icon ? `/api/icon?session=${encodeURIComponent(s.id)}&v=${encodeURIComponent(s.icon)}` : '', n: s.name || s.id, sub: `${s.agents.size} agent · ${tail(s.cwd)}`, sc, run: () => selectProject(s.id) });
+    items.push({ grp: 'projects', e: '🏝️', icon: s.icon ? `/api/icon?session=${encodeURIComponent(s.id)}&v=${encodeURIComponent(s.icon)}` : '', n: s.name || s.id, sub: `${t('proj.nAgents', s.agents.size)} · ${tail(s.cwd)}`, sc, run: () => selectProject(s.id) });
   }
   const cmds = [
-    ['🗺️', 'Tüm takımadaya dön', () => selectProject(null)],
-    ...Object.entries(LIGHT_TXT).map(([v, t]) => ['🌓', `Işık: ${t}`, () => setLight(v)]),
-    ...Object.entries(QUALITY_TXT).map(([v, t]) => ['✨', `Kalite: ${t}`, () => setQuality(v)]),
-    ['🔈', settings.sound ? 'Sesleri kapat' : 'Sesleri aç', () => setSound(!settings.sound)],
-    ['🎬', settings.cinematic ? 'Sinematik kamerayı kapat' : 'Sinematik kamerayı aç', () => setCinematic(!settings.cinematic)],
-    ['❓', 'Yardımı göster', () => togglePop('help', true)],
-    ['🧹', 'Bitenleri temizle', () => fetch('/api/clear', { method: 'POST' })],
+    ['🗺️', t('cmd.all'), () => selectProject(null)],
+    ...LIGHTS.map((v) => ['🌓', t('cmd.light', LIGHT_TXT(v)), () => setLight(v)]),
+    ...QUALITIES.map((v) => ['✨', t('cmd.quality', QUALITY_TXT(v)), () => setQuality(v)]),
+    ['🔈', t(settings.sound ? 'cmd.soundOff' : 'cmd.soundOn'), () => setSound(!settings.sound)],
+    ['🎬', t(settings.cinematic ? 'cmd.cineOff' : 'cmd.cineOn'), () => setCinematic(!settings.cinematic)],
+    ['❓', t('cmd.help'), () => togglePop('help', true)],
+    ['🧹', t('cmd.clear'), () => fetch('/api/clear', { method: 'POST' })],
   ];
-  for (const [e, n, run] of cmds) { const sc = score(q, n); if (sc >= 0) items.push({ grp: 'Komutlar', e, n, sc: sc - 5, run }); }
-  const order = ['Seni bekleyenler', 'Projeler', 'Agent\'lar', 'Komutlar'];
+  for (const [e, n, run] of cmds) { const sc = score(q, n); if (sc >= 0) items.push({ grp: 'commands', e, n, sc: sc - 5, run }); }
+  const order = ['waiting', 'projects', 'agents', 'commands'];
   items.sort((a, b) => (q ? b.sc - a.sc : order.indexOf(a.grp) - order.indexOf(b.grp)));
   palItems = items.slice(0, 40);
   palIdx = Math.min(palIdx, Math.max(0, palItems.length - 1));
   const ul = $('palList');
   ul.textContent = '';
-  if (!palItems.length) { ul.append(el('li', 'pal-empty', 'Hiçbir şey bulunamadı')); return; }
+  if (!palItems.length) { ul.append(el('li', 'pal-empty', t('pal.empty'))); return; }
   let lastGrp = '';
   palItems.forEach((it, i) => {
-    if (!q && it.grp !== lastGrp) { ul.append(el('li', 'grp', it.grp)); lastGrp = it.grp; }
+    if (!q && it.grp !== lastGrp) { ul.append(el('li', 'grp', t(`pal.${it.grp}`))); lastGrp = it.grp; }
     const li = el('li', `pal-item${i === palIdx ? ' on' : ''}${it.st ? ` st-${it.st}` : ''}`);
     li.setAttribute('role', 'option');
     const tx = el('span', 'pi-t');
@@ -860,7 +873,7 @@ $('palQ').addEventListener('keydown', (e) => {
 });
 $('paletteWrap').addEventListener('click', (e) => { if (e.target === $('paletteWrap')) closePalette(); });
 
-/* ---------------- ayar uygulayıcıları ---------------- */
+/* ---------------- settings appliers ---------------- */
 function setQuality(v) {
   settings.quality = v; saveSettings();
   world.autoQuality = v === 'auto';
@@ -870,7 +883,7 @@ function setQuality(v) {
 function setLight(v) { settings.light = v; saveSettings(); world.setLightMode(v); syncSettingsUi(); renderClock(); }
 async function setSound(v) {
   settings.sound = v; saveSettings();
-  try { await sound.setOn(v); } catch { /* ses desteklenmiyor */ }
+  try { await sound.setOn(v); } catch { /* audio not supported */ }
   const b = $('btnSound');
   b.querySelector('use').setAttribute('href', v ? '#i-sound-on' : '#i-sound-off');
   b.classList.toggle('on', v); b.setAttribute('aria-pressed', String(v)); syncSettingsUi();
@@ -880,7 +893,7 @@ function setCinematic(v) { settings.cinematic = v; saveSettings(); world.cinemat
 async function setNotify(v) {
   if (v && 'Notification' in window && Notification.permission !== 'granted') {
     const p = await Notification.requestPermission();
-    if (p !== 'granted') { toast('Tarayıcı bildirim iznini vermedi'); v = false; }
+    if (p !== 'granted') { toast(t('toast.notifyDenied')); v = false; }
   }
   settings.notify = v; saveSettings(); syncSettingsUi();
 }
@@ -896,7 +909,7 @@ for (const seg of document.querySelectorAll('.seg')) seg.addEventListener('click
 for (const inp of document.querySelectorAll('.tog input')) inp.addEventListener('change', () => {
   ({ sound: setSound, notify: setNotify, cinematic: setCinematic, showDone: setShowDone })[inp.dataset.set](inp.checked);
 });
-function cycleLight() { const order = ['auto', 'day', 'sunset', 'night']; setLight(order[(order.indexOf(settings.light) + 1) % 4]); toast(`Işık: ${LIGHT_TXT[settings.light]}`); }
+function cycleLight() { setLight(LIGHTS[(LIGHTS.indexOf(settings.light) + 1) % 4]); toast(t('toast.light', LIGHT_TXT(settings.light))); }
 function togglePop(id, force) {
   const p = $(id);
   const show = force ?? p.hidden;
@@ -952,12 +965,12 @@ document.addEventListener('keydown', (e) => {
 });
 addEventListener('resize', () => { if (selAgent) world.setRightInset(drawerInset()); });
 
-/* ---------------- canlı bağlantı ---------------- */
+/* ---------------- live connection ---------------- */
 function connect() {
   const es = new EventSource('/events');
   const conn = $('conn');
-  es.onopen = () => { conn.className = 'conn live'; $('connText').textContent = 'canlı'; };
-  es.onerror = () => { conn.className = 'conn lost'; $('connText').textContent = 'bağlantı koptu, yeniden deneniyor…'; };
+  es.onopen = () => { conn.className = 'conn live'; $('connText').textContent = t('conn.live'); };
+  es.onerror = () => { conn.className = 'conn lost'; $('connText').textContent = t('conn.lost'); };
   es.addEventListener('snapshot', (e) => loadSnapshot(JSON.parse(e.data)));
   es.addEventListener('update', (e) => applyUpdate(JSON.parse(e.data)));
   es.addEventListener('remove', (e) => {
@@ -979,11 +992,11 @@ function connect() {
     await world.init();
   } catch (err) {
     console.error(err);
-    $('ldTxt').textContent = 'Bu tarayıcıda 3B harita açılamadı (WebGL2 gerekli).';
+    $('ldTxt').textContent = t('load.webgl');
     return;
   }
   syncSettingsUi();
-  // Tarayıcılar sesi ancak bir dokunuştan sonra açar
+  // Browsers only allow audio after a user gesture
   if (settings.sound) addEventListener('pointerdown', () => setSound(true), { once: true });
   $('loading').classList.add('gone');
   setTimeout(() => $('loading').remove(), 1100);

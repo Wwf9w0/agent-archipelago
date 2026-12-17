@@ -1,4 +1,4 @@
-// Takımada: her proje bir ada, her agent bir hayvan. three.js ile çizilir, Rapier ile fizik.
+// Archipelago: every project is an island, every agent an animal. Drawn with three.js, physics by Rapier.
 import * as THREE from 'three';
 import { OrbitControls } from '/vendor/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from '/vendor/CSS2DRenderer.js';
@@ -7,6 +7,7 @@ import { buildAnimal, addAccessory, animateModel, mat, RIM } from './animals.js'
 import { TIME, WATER_Y, MAX_ISLES, TimeOfDay, makeSky, makeWater, Clouds, Birds } from './env.js';
 import { Post, QUALITY } from './post.js';
 import { makeGrass, PUSH, MAX_PUSH } from './grass.js';
+import { t } from './strings.js';
 
 export const STATUS_HEX = { working: 0xf59e0b, thinking: 0x818cf8, waiting: 0xf472b6, idle: 0x64748b, done: 0x34d399, error: 0xef4444 };
 const ACCENTS = [0x60a5fa, 0xf87171, 0x34d399, 0xfbbf24, 0xa78bfa, 0xf472b6, 0x2dd4bf, 0xfb923c];
@@ -16,7 +17,7 @@ const BALL_R = 0.38;
 const STEP = 1 / 60;
 const STALE_MS = 120000;
 const PI = Math.PI;
-const hot = (hex, k) => new THREE.Color(hex).multiplyScalar(k); // bloom için 1'in üstünde parlaklık
+const hot = (hex, k) => new THREE.Color(hex).multiplyScalar(k); // brightness above 1 so it blooms
 
 export function hash(s) { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -24,7 +25,7 @@ const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const easeBack = (t) => { const c = 1.4; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; };
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 
-// Altıgen ızgara üzerinde ada yerleri, merkezden dışa doğru.
+// Island slots on a hex grid, ordered from the centre outwards.
 const SLOTS = (() => {
   const out = [];
   for (let q = -6; q <= 6; q++) for (let r = -6; r <= 6; r++) {
@@ -35,7 +36,7 @@ const SLOTS = (() => {
   return out;
 })();
 
-/* ---------------- dokular ---------------- */
+/* ---------------- textures ---------------- */
 function canvasTex(w, h, draw) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -95,7 +96,7 @@ function toolMaterial(tool) {
   return m;
 }
 
-/* ---------------- parçacıklar (kozmetik) ---------------- */
+/* ---------------- particles (cosmetic) ---------------- */
 class Puffs {
   constructor(scene) { this.scene = scene; this.list = []; }
   spawn(pos, { color = 0xffffff, size = 0.4, vel = [0, 1, 0], life = 1, grow = 1.5, opacity = 0.8, gravity = 0, blend } = {}) {
@@ -122,7 +123,7 @@ class Puffs {
   }
 }
 
-/* ---------------- durum efektleri ---------------- */
+/* ---------------- status effects ---------------- */
 function makeFx() {
   const g = new THREE.Group();
   const cube = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), toolMaterial(''));
@@ -173,7 +174,7 @@ class AgentView {
     this.selRing.visible = false;
     this.selRing.layers.set(1);
     W.scene.add(this.ring, this.blob, this.selRing);
-    // etiket + konuşma balonu
+    // label + speech bubble
     const root = document.createElement('div');
     root.className = 'alabel';
     root.innerHTML = '<div class="bubble" hidden><span class="bt"></span></div><div class="tag"><span class="tag-dot"></span><b></b><span class="tag-tool"></span></div>';
@@ -238,7 +239,7 @@ class AgentView {
     this.body = null;
   }
 
-  // Fizik öncesi: hayvanı hedefe doğru yürüt
+  // Before physics: walk the animal towards its target
   control(dt, T) {
     const b = this.body;
     if (!b || this.dragged) return;
@@ -279,7 +280,7 @@ class AgentView {
     b.setLinvel({ x: v.x + (vx - v.x) * k, y: vy, z: v.z + (vz - v.z) * k }, true);
   }
 
-  // Fizik sonrası: görüntüyü güncelle
+  // After physics: update the visuals
   sync(dt, T, cam) {
     const W = this.W, m = this.model, b = this.body;
     if (!b) return;
@@ -291,7 +292,7 @@ class AgentView {
       this.ring.visible = this.blob.visible = false;
       return;
     }
-    // yere iniş: ez, toz kaldır
+    // landing: squash and kick up dust
     if (!m.flying && this.prevVy < -4.5 && v.y > -1) { m.squash = Math.min(1, -this.prevVy / 10); if (this.prevVy < -7) W.dust(new THREE.Vector3(p.x, p.y - BALL_R, p.z), 7); }
     this.prevVy = v.y;
     m.root.visible = true;
@@ -327,7 +328,7 @@ class AgentView {
     this.selRing.visible = sel;
     if (sel) { this.selRing.position.set(p.x, gy + 0.01, p.z); this.selRing.rotation.z = T * 1.5; }
 
-    // efektler
+    // effects
     const fx = this.fx, top = m.root.position.y + m.height * sc + 0.32;
     fx.g.position.set(p.x, top, p.z);
     const working = st === 'working' && !stale;
@@ -362,7 +363,7 @@ class AgentView {
       W.puffs.spawn(q, { color: 0xbfe9ff, size: 0.12, vel: [(Math.random() - 0.5) * 0.8, 2.8, (Math.random() - 0.5) * 0.8], life: 0.9, grow: 1.2, gravity: 6, opacity: 0.9 });
     }
 
-    // etiket ve konuşma balonu
+    // label and speech bubble
     this.label.position.set(p.x, top + (alarm ? 0.55 : 0.28), p.z);
     const B = this.bubble;
     const visible = B.text && (B.persist ? st === 'waiting' : T < B.until) && this.bubbleOk && !this.labelEl.classList.contains('far');
@@ -376,7 +377,7 @@ class AgentView {
   }
 }
 
-/* ---------------- ada ---------------- */
+/* ---------------- island ---------------- */
 class Island {
   constructor(W, sid, slot) {
     this.W = W; this.sid = sid; this.slot = slot;
@@ -461,7 +462,7 @@ class Island {
     if (this.body) { this.W.world.removeRigidBody(this.body); this.body = null; }
   }
 
-  // Ağaç düzeni: kök ateşin yanında, alt agent'lar halkalar halinde dışa doğru
+  // Tree layout: the root sits by the campfire, subagents spread outwards in rings
   layout(agents) {
     const ids = new Set(agents.map((a) => a.id));
     const kids = new Map();
@@ -506,7 +507,7 @@ class Island {
     const W = this.W, R = lay.radius;
     this.radius = R;
     const r = rng(this.seed);
-    const ph1 = r() * 10, ph2 = ((ph1 * 7.13) % 1) * 10; // su shader'ı aynı formülle kıyıyı bulur
+    const ph1 = r() * 10, ph2 = ((ph1 * 7.13) % 1) * 10; // the water shader uses the same formula to find the shore
     this.ph1 = ph1;
     const jitter = (geo) => {
       const pos = geo.attributes.position;
@@ -522,7 +523,7 @@ class Island {
     };
     const grassGeo = jitter(new THREE.CylinderGeometry(R, R + 0.2, 0.6, 72, 1));
     grassGeo.translate(0, -0.3, 0);
-    const grass = new THREE.Mesh(grassGeo, [W.dirtMat, W.grassMat, W.dirtMat]); // yan yüz toprak, üst çimen
+    const grass = new THREE.Mesh(grassGeo, [W.dirtMat, W.grassMat, W.dirtMat]); // dirt on the sides, grass on top
     grass.receiveShadow = true;
     grass.userData.sid = this.sid;
     const sandGeo = jitter(new THREE.CylinderGeometry(R + 1.2, R + 1.8, 0.5, 72, 1));
@@ -543,7 +544,7 @@ class Island {
     W.world.createCollider(RAPIER.ColliderDesc.cylinder(0.5, R + 1.25).setTranslation(0, SAND_Y - 0.5, 0).setFriction(0.9), body);
     this.body = body;
 
-    // yollar
+    // paths
     const homes = lay.homes;
     const blocked = [...homes.values()].map((h) => [h.x, h.z, 1.5]);
     blocked.push([0, 0, 1.2]);
@@ -581,7 +582,7 @@ class Island {
       this.links.push({ cid, pid, curve, spark, glow, t: r() });
     }
 
-    // süs
+    // decorations
     const free = (x, z) => blocked.every(([bx, bz, br]) => (x - bx) ** 2 + (z - bz) ** 2 > br * br);
     const spot = (r0, r1, tries = 30) => {
       for (let i = 0; i < tries; i++) {
@@ -634,7 +635,7 @@ class Island {
       fl.scale.setScalar(0.8 + r() * 0.6);
       this.terrain.add(fl);
     }
-    // kıyıda kayalar ve deniz kabukları
+    // rocks and shells along the shore
     for (let i = 0; i < Math.round(R * 0.8); i++) {
       const a = r() * PI * 2, d = R + 0.5 + r() * 0.7;
       const k = new THREE.Mesh(W.geo.rock, mat(0xc9c2b4));
@@ -652,7 +653,7 @@ class Island {
       p.rotation.y = -a + PI / 2;
       this.terrain.add(p);
     }
-    // rüzgârda dalgalanan çimenler
+    // grass swaying in the wind
     const homeList = [...lay.homes.values()];
     this.skipGrass = (x, z) => x * x + z * z < 1.1 || homeList.some((h) => (x - h.x) ** 2 + (z - h.z) ** 2 < 0.8) || stones.some(([sx, sz]) => (x - sx) ** 2 + (z - sz) ** 2 < 0.09) || trunks.some(([tx, tz]) => (x - tx) ** 2 + (z - tz) ** 2 < 0.05);
     this.buildGrass();
@@ -733,7 +734,7 @@ class Island {
   }
 
   update(dt, T) {
-    // denizden yükseliş
+    // rise out of the sea
     const k = Math.min(1, (T - this.born) / 2.2);
     this.group.position.y = k >= 1 ? 0 : -6 * (1 - easeBack(k));
     let active = 0, waiting = 0, n = 0, done = 0;
@@ -791,7 +792,7 @@ class Island {
   }
 }
 
-/* ---------------- balıklar ---------------- */
+/* ---------------- fish ---------------- */
 class Fish {
   constructor(W) {
     this.W = W;
@@ -829,7 +830,7 @@ class Fish {
   }
 }
 
-/* ---------------- dünya ---------------- */
+/* ---------------- world ---------------- */
 export class World {
   constructor(container, opts = {}) {
     this.container = container;
@@ -865,7 +866,7 @@ export class World {
     r.toneMapping = THREE.NeutralToneMapping;
     r.toneMappingExposure = 1.0;
     r.domElement.setAttribute('role', 'img');
-    r.domElement.setAttribute('aria-label', 'Takımada haritası: her ada bir proje, her hayvan bir agent. Sürükleyerek döndür, kaydırarak yakınlaş; listeyi soldaki panelden kullan.');
+    r.domElement.setAttribute('aria-label', t('map.aria'));
     c.prepend(r.domElement);
     this.renderer = r;
     const lr = new CSS2DRenderer();
@@ -1016,7 +1017,7 @@ export class World {
     this.renderer.toneMappingExposure = p.exp;
   }
 
-  /* ---------- veri eşitleme ---------- */
+  /* ---------- data sync ---------- */
   sync(sessions, speciesFor) {
     for (const sid of [...this.islands.keys()]) {
       if (!sessions.has(sid)) { this.islands.get(sid).dispose(); this.islands.delete(sid); this.slots.delete(sid); this.isleDirty = true; }
@@ -1092,7 +1093,7 @@ export class World {
   view(sid, aid) { return this.islands.get(sid)?.agents.get(aid); }
   say(sid, aid, text, kind, persist) { this.view(sid, aid)?.say(text, kind, persist); }
 
-  /** Yeni olaylar geldiğinde: araç kutuları, konfeti, toz. */
+  /** On new events: tool crates, confetti, dust. */
   notify(sid, aid, logs, prevStatus) {
     const v = this.view(sid, aid);
     if (!v || !v.body) return;
@@ -1159,7 +1160,7 @@ export class World {
     if (k >= 1) this.opts.onSound?.('splash');
   }
 
-  /* ---------- seçim & kamera ---------- */
+  /* ---------- selection & camera ---------- */
   setHover(key) {
     if (this.hoverKey === key) return;
     this.hoverKey = key;
@@ -1217,7 +1218,7 @@ export class World {
     this.flyTo(new THREE.Vector3(p.x, 0.6, p.z), 12.5, 0.98, intro ? 3.6 : 1.1);
   }
 
-  /** Mini harita için özet. */
+  /** Summary for the minimap. */
   minimap() {
     const isl = [...this.islands.values()].map((I) => ({
       sid: I.sid, x: I.center.x, z: I.center.z, r: I.radius, alert: I.alert, heat: I.heat,
@@ -1238,7 +1239,7 @@ export class World {
 
   flyToPoint(x, z) { this.poke(); this.flyTo(new THREE.Vector3(x, 0, z), this.camera.position.distanceTo(this.controls.target), undefined, 0.9); }
 
-  /* ---------- işaretçi ---------- */
+  /* ---------- pointer ---------- */
   setNdc(e) {
     const r = this.renderer.domElement.getBoundingClientRect();
     this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -1297,7 +1298,7 @@ export class World {
     const p = v.body.translation();
     this.drag = { v, plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -2.2), goal: new THREE.Vector3(p.x, 2.2, p.z), pos: new THREE.Vector3(p.x, p.y, p.z), vel: new THREE.Vector3() };
     this.renderer.domElement.style.cursor = 'grabbing';
-    this.opts.onToast?.(`${v.a.name} havada! Bırak, fırlasın 🌀`);
+    this.opts.onToast?.(t('map.thrown', v.a.name));
     this.opts.onSound?.('lift');
   }
 
@@ -1330,7 +1331,7 @@ export class World {
     if (hit) this.flyTo(hit.point.clone().setY(0), Math.max(6, this.camera.position.distanceTo(this.controls.target) * 0.55), undefined, 0.7);
   }
 
-  /* ---------- döngü ---------- */
+  /* ---------- loop ---------- */
   tick() {
     const now = performance.now();
     const dt = Math.min((now - this.last) / 1000, 0.1);
@@ -1339,7 +1340,7 @@ export class World {
     const T = this.T;
     TIME.value = T;
 
-    // kare hızı: otomatik kalitede gerekirse bir kademe düş
+    // frame rate: with auto quality, drop a level if needed
     const F = this.fps;
     F.frames++; F.t += dt;
     if (F.t >= 2.5) {
@@ -1411,7 +1412,7 @@ export class World {
     }
     this.puffs.update(dt);
 
-    // balıklar ve martılar
+    // fish and seagulls
     const isles = [...this.islands.values()];
     if (isles.length && T > this.nextFish) {
       const f = this.fishes.find((x) => x.t >= 1);
@@ -1420,9 +1421,9 @@ export class World {
     }
     for (const f of this.fishes) f.update(dt);
     this.birds.update(dt, T, isles.map((i) => i.center), this.tod);
-    for (const b of this.birds.list) if (b.visible && b.position.distanceTo(this.camera.position) < 16) b.visible = false; // kameranın dibinden geçen martı görüntüyü kapatmasın
+    for (const b of this.birds.list) if (b.visible && b.position.distanceTo(this.camera.position) < 16) b.visible = false; // don't let a gull passing right by the camera block the view
 
-    // kamera
+    // camera
     if (this.tween) {
       const tw = this.tween;
       tw.t = Math.min(1, tw.t + dt / tw.dur);
@@ -1486,8 +1487,8 @@ export class World {
       }
     }
 
-    // minyatür odak: uzaktan bakınca daha belirgin
-    const tilt = THREE.MathUtils.clamp((dist - 14) / 50, 0.15, 1.1); // yakında karakterler bulanıklaşmasın
+    // miniature (tilt-shift) focus: stronger when viewed from afar
+    const tilt = THREE.MathUtils.clamp((dist - 14) / 50, 0.15, 1.1); // keep characters sharp up close
     this.post.update(T, { tilt, center: 0.5, warm: this.tod.p.warm, night: this.tod.p.night });
     this.post.render();
     this.labels.render(this.scene, cam);
@@ -1495,7 +1496,7 @@ export class World {
   }
 }
 
-/* ---------------- çekmecedeki canlı portre ---------------- */
+/* ---------------- live portrait in the drawer ---------------- */
 export class Portrait {
   constructor(canvas) {
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });

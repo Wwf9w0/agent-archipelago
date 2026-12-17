@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b111a">
-<title>Agent Bahçesi</title>
+<title>Agent Archipelago</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 <script type="importmap">{ "imports": { "three": "/vendor/three.module.js", "three/addons/": "/vendor/addons/" } }</script>
@@ -25,77 +25,75 @@
   <header class="brand">
     <div class="logo" aria-hidden="true"><span>🏝️</span></div>
     <div class="brand-txt">
-      <h1>Agent Bahçesi</h1>
-      <p id="conn" class="conn"><span class="dot"></span><span id="connText">bağlanıyor…</span></p>
+      <h1>Agent Archipelago</h1>
+      <p id="conn" class="conn"><span class="dot"></span><span id="connText">connecting…</span></p>
     </div>
-    <button class="icon-btn side-close" id="sideClose" aria-label="Paneli kapat"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+    <button class="icon-btn side-close" id="sideClose" aria-label="Close panel"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
   </header>
 
   <button class="search" id="openPalette" type="button">
     <span class="search-ico"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg></span>
-    <span class="search-ph">Ara ya da komut ver…</span>
+    <span class="search-ph">Search or run a command…</span>
     <kbd>⌘K</kbd>
   </button>
 
-  <div class="sec-title"><span>Projeler</span><span id="projCount" class="count"></span></div>
-  <nav id="projects" class="projects" aria-label="Projeler"></nav>
+  <div class="sec-title"><span>Projects</span><span id="projCount" class="count"></span></div>
+  <nav id="projects" class="projects" aria-label="Projects"></nav>
 
-  <div class="sec-title" id="agentsHead" hidden><span id="agentsTitle">Bu adadakiler</span><span id="agentCount" class="count"></span></div>
+  <div class="sec-title" id="agentsHead" hidden><span id="agentsTitle">On this island</span><span id="agentCount" class="count"></span></div>
   <ul id="agentList" class="agents" hidden></ul>
 
   <footer class="side-foot">
-    <button id="clearDone" class="btn" title="Tüm agent'ları bitmiş projeleri listeden ve diskten kaldırır">Bitenleri temizle</button>
-    <span class="fps" id="fps" title="Kare hızı ve kalite"></span>
+    <button id="clearDone" class="btn" title="Removes projects whose agents have all finished, from the list and from disk">Clear finished</button>
+    <span class="fps" id="fps" title="Frame rate and quality"></span>
   </footer>
 </aside>
 
 <main class="map" id="map">
   <div class="hud-top">
-    <button class="icon-btn side-open glass" id="sideOpen" aria-label="Projeleri göster"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
-    <nav class="crumbs glass" id="crumbs" aria-label="Konum"></nav>
+    <button class="icon-btn side-open glass" id="sideOpen" aria-label="Show projects"><svg class="ico" aria-hidden="true"><use href="#i-menu"/></svg></button>
+    <nav class="crumbs glass" id="crumbs" aria-label="Location"></nav>
     <div class="stats" id="stats" aria-live="polite"></div>
-    <button class="clock glass" id="clock" title="Işığı değiştir (N)"><span class="clock-ico" id="clockIco">🌙</span><span id="clockTxt">--:--</span><span class="clock-ph" id="clockPh"></span></button>
+    <button class="clock glass" id="clock" title="Change lighting (N)"><span class="clock-ico" id="clockIco">🌙</span><span id="clockTxt">--:--</span><span class="clock-ph" id="clockPh"></span></button>
   </div>
 
-  <ol class="feed" id="feed" aria-label="Canlı akış"></ol>
+  <ol class="feed" id="feed" aria-label="Live feed"></ol>
 
   <div class="dock">
     <div class="minimap glass" id="minimapBox">
-      <canvas id="minimap" width="200" height="200" aria-label="Mini harita"></canvas>
-      <span class="mm-label">Takımada</span>
+      <canvas id="minimap" width="200" height="200" aria-label="Minimap"></canvas>
+      <span class="mm-label">Archipelago</span>
     </div>
     <div class="map-tools glass">
-      <button class="tool-btn" id="btnAll" title="Tüm takımada (0)" aria-label="Tüm takımadayı göster"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg></button>
-      <button class="tool-btn" id="btnFocus" title="Seçili yere dön (F)" aria-label="Seçili yere odaklan"><svg class="ico" aria-hidden="true"><use href="#i-focus"/></svg></button>
-      <button class="tool-btn" id="btnSound" title="Sesler (M)" aria-label="Sesleri aç ya da kapat" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-sound-off"/></svg></button>
-      <button class="tool-btn" id="btnSettings" title="Ayarlar" aria-label="Ayarlar"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg></button>
-      <button class="tool-btn" id="btnHelp" title="Yardım (?)" aria-label="Yardım"><svg class="ico" aria-hidden="true"><use href="#i-help"/></svg></button>
+      <button class="tool-btn" id="btnAll" title="Whole archipelago (0)" aria-label="Show the whole archipelago"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg></button>
+      <button class="tool-btn" id="btnFocus" title="Back to the selection (F)" aria-label="Focus the selection"><svg class="ico" aria-hidden="true"><use href="#i-focus"/></svg></button>
+      <button class="tool-btn" id="btnSound" title="Sounds (M)" aria-label="Turn sounds on or off" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-sound-off"/></svg></button>
+      <button class="tool-btn" id="btnSettings" title="Settings" aria-label="Settings"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+      <button class="tool-btn" id="btnHelp" title="Help (?)" aria-label="Help"><svg class="ico" aria-hidden="true"><use href="#i-help"/></svg></button>
     </div>
   </div>
 
-  <section class="pop settings glass" id="settings" hidden aria-label="Ayarlar">
-    <h3>Ayarlar</h3>
-    <div class="set-row"><span>Görüntü kalitesi</span><div class="seg" data-set="quality">
-      <button data-v="auto">Otomatik</button><button data-v="ultra">Ultra</button><button data-v="high">Yüksek</button><button data-v="low">Düşük</button></div></div>
-    <div class="set-row"><span>Işık</span><div class="seg" data-set="light">
-      <button data-v="auto">Gerçek saat</button><button data-v="day">Gündüz</button><button data-v="sunset">Gün batımı</button><button data-v="night">Gece</button></div></div>
-    <label class="set-row tog"><span>Sesler<small>Deniz ambiyansı ve olay sesleri</small></span><input type="checkbox" data-set="sound"><i></i></label>
-    <label class="set-row tog"><span>Masaüstü bildirimi<small>Sekme arkadayken bir agent seni beklerse</small></span><input type="checkbox" data-set="notify"><i></i></label>
-    <label class="set-row tog"><span>Bitmiş agent'ları göster<small>Kapalıyken yalnız şu an iş başında olanlar görünür</small></span><input type="checkbox" data-set="showDone"><i></i></label>
-    <label class="set-row tog"><span>Sinematik kamera<small>Bir süre dokunmazsan kamera yavaşça döner</small></span><input type="checkbox" data-set="cinematic"><i></i></label>
+  <section class="pop settings glass" id="settings" hidden aria-label="Settings">
+    <h3>Settings</h3>
+    <div class="set-row"><span>Image quality</span><div class="seg" data-set="quality">
+      <button data-v="auto">Auto</button><button data-v="ultra">Ultra</button><button data-v="high">High</button><button data-v="low">Low</button></div></div>
+    <div class="set-row"><span>Lighting</span><div class="seg" data-set="light">
+      <button data-v="auto">Real time</button><button data-v="day">Day</button><button data-v="sunset">Sunset</button><button data-v="night">Night</button></div></div>
+    <label class="set-row tog"><span>Sounds<small>Sea ambience and event sounds</small></span><input type="checkbox" data-set="sound"><i></i></label>
+    <label class="set-row tog"><span>Desktop notifications<small>When an agent waits for you while this tab is in the background</small></span><input type="checkbox" data-set="notify"><i></i></label>
+    <label class="set-row tog"><span>Show finished agents<small>When off, only agents at work right now are shown</small></span><input type="checkbox" data-set="showDone"><i></i></label>
+    <label class="set-row tog"><span>Cinematic camera<small>The camera slowly orbits when you leave it alone</small></span><input type="checkbox" data-set="cinematic"><i></i></label>
   </section>
 
-  <section class="pop help glass" id="help" hidden aria-label="Yardım">
-    <h3>Takımada rehberi</h3>
-    <ul>
-      <li><b>Ada</b> = proje. Ortadaki ateş, ekip çalıştıkça harlanır; herkes bitirince söner.</li>
-      <li><b>Hayvan</b> = agent. 👑 taç ana agent'ı, renkli fular ya da bere alt agent'ları gösterir.</li>
-      <li>Başlarının üstünde: <i class="hl working">dönen araç küpü</i> çalışıyor, <i class="hl thinking">yörüngede küreler</i> düşünüyor, <i class="hl waiting">pembe ünlem + ışık sütunu</i> seni bekliyor, <i class="hl idle">zZz</i> boşta, <i class="hl done">yıldız</i> bitti, <i class="hl error">kırmızı duman</i> hata.</li>
-      <li>Mesajlar konuşma balonu olarak çıkar. Kullanılan her araç adaya bir <b>kutu</b> olarak düşer; yollardaki kıvılcımlar iş akışıdır.</li>
-      <li>Hayvana <b>tıkla</b>: ayrıntılar. <b>Sürükleyip bırak</b>: fırlat (denize düşerse yüzüp gelir).</li>
-      <li>Mini haritaya tıkla: oraya uç. Çift tık: yakınlaş. Sağ tık sürükle: kaydır.</li>
-    </ul>
-    <p class="keys"><kbd>⌘K</kbd> ara · <kbd>1</kbd>–<kbd>9</kbd> proje · <kbd>0</kbd> tümü · <kbd>[</kbd> <kbd>]</kbd> agent gez · <kbd>F</kbd> odakla · <kbd>N</kbd> ışık · <kbd>M</kbd> ses · <kbd>Esc</kbd> geri</p>
+  <section class="pop help glass" id="help" hidden aria-label="Help">
+    <h3>Archipelago guide</h3>
+    <ul><li><b>Island</b> = project. The campfire in the middle burns brighter while the team works and goes out when everyone is done.</li>
+      <li><b>Animal</b> = agent. 👑 A crown marks the main agent; a colored scarf or beanie marks subagents.</li>
+      <li>Above their heads: <i class="hl working">spinning tool cube</i> working, <i class="hl thinking">orbiting spheres</i> thinking, <i class="hl waiting">pink exclamation + light beam</i> waiting for you, <i class="hl idle">zZz</i> idle, <i class="hl done">star</i> done, <i class="hl error">red smoke</i> error.</li>
+      <li>Messages appear as speech bubbles. Every tool call drops a <b>crate</b> on the island; sparks along the paths show the flow of work.</li>
+      <li><b>Click</b> an animal for details. <b>Drag and release</b> to throw it (it swims back if it lands in the sea).</li>
+      <li>Click the minimap to fly there. Double-click: zoom in. Right-drag: pan.</li></ul>
+    <p class="keys"><kbd>⌘K</kbd> search · <kbd>1</kbd>–<kbd>9</kbd> project · <kbd>0</kbd> all · <kbd>[</kbd> <kbd>]</kbd> browse agents · <kbd>F</kbd> focus · <kbd>N</kbd> lighting · <kbd>M</kbd> sound · <kbd>Esc</kbd> back</p>
   </section>
 
   <div class="hovercard glass" id="hovercard" hidden></div>
@@ -104,20 +102,19 @@
   <div id="empty" class="empty" hidden>
     <div class="empty-card glass">
       <div class="empty-animals" aria-hidden="true">🦊 🐙 🐧</div>
-      <h2>Takımada henüz boş</h2>
-      <p>Bir Claude session'ı bildirim göndermeye başlayınca burada denizden yeni bir ada yükselecek.<br>
-      Denemek için terminalde: <code>node demo.mjs</code></p>
+      <h2>The archipelago is still empty</h2>
+      <p>A new island rises from the sea as soon as a Claude session starts reporting.<br>To try it out, run in a terminal: <code>node demo.mjs</code></p>
     </div>
   </div>
 
   <div id="loading" class="loading">
     <div class="ld-isle" aria-hidden="true"><span>🏝️</span><i></i><i></i><i></i></div>
-    <b>Agent Bahçesi</b>
-    <span id="ldTxt">Adalar denizden yükseliyor…</span>
+    <b>Agent Archipelago</b>
+    <span id="ldTxt">Islands rising from the sea…</span>
   </div>
 </main>
 
-<aside id="drawer" class="drawer" hidden aria-label="Agent ayrıntısı">
+<aside id="drawer" class="drawer" hidden aria-label="Agent details">
   <div class="drawer-head">
     <canvas id="portrait" class="portrait" width="128" height="128" aria-hidden="true"></canvas>
     <div class="drawer-title">
@@ -125,24 +122,24 @@
       <div id="dRole" class="muted"></div>
       <div id="dBadges" class="badges"></div>
     </div>
-    <button id="dClose" class="icon-btn" aria-label="Ayrıntıyı kapat"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+    <button id="dClose" class="icon-btn" aria-label="Close details"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
   <div class="drawer-body">
     <div class="drawer-meta" id="dMeta"></div>
     <div class="activity">
-      <div class="act-head"><span>Etkinlik</span><span id="dActSum" class="muted"></span></div>
-      <div class="spark-wrap"><svg id="dSpark" class="spark" viewBox="0 0 400 56" preserveAspectRatio="none" role="img" aria-label="Dakika başına olay grafiği"></svg><div class="spark-tip" id="dSparkTip" hidden></div></div>
+      <div class="act-head"><span>Activity</span><span id="dActSum" class="muted"></span></div>
+      <div class="spark-wrap"><svg id="dSpark" class="spark" viewBox="0 0 400 56" preserveAspectRatio="none" role="img" aria-label="Events per minute"></svg><div class="spark-tip" id="dSparkTip" hidden></div></div>
       <div id="dRibbon" class="ribbon" aria-hidden="true"></div>
-      <div id="dRibbonKey" class="ribbon-key" aria-label="Durum geçmişi"></div>
+      <div id="dRibbonKey" class="ribbon-key" aria-label="Status history"></div>
       <div class="drawer-tools" id="dTools"></div>
     </div>
     <div class="drawer-sub">
-      <span>Zaman çizelgesi</span>
+      <span>Timeline</span>
       <div class="filters" id="dFilters" role="tablist">
-        <button data-f="all" class="on">Tümü</button>
-        <button data-f="tool">Araçlar</button>
-        <button data-f="msg">Mesajlar</button>
-        <button data-f="status">Durum</button>
+        <button data-f="all" class="on">All</button>
+        <button data-f="tool">Tools</button>
+        <button data-f="msg">Messages</button>
+        <button data-f="status">Status</button>
       </div>
     </div>
     <ol class="timeline" id="dLog"></ol>
@@ -150,10 +147,10 @@
 </aside>
 
 <div class="palette-wrap" id="paletteWrap" hidden>
-  <div class="palette glass" role="dialog" aria-label="Komut paleti">
-    <div class="pal-in"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input id="palQ" placeholder="Proje, agent ya da komut…" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
+  <div class="palette glass" role="dialog" aria-label="Command palette">
+    <div class="pal-in"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg><input id="palQ" placeholder="Project, agent or command…" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
     <ul id="palList" class="pal-list" role="listbox"></ul>
-    <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> gez</span><span><kbd>↵</kbd> git</span></div>
+    <div class="pal-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> go</span></div>
   </div>
 </div>
 

@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Agent Bahçesi kurulumu: Claude Code hook'larını ~/.claude/settings.json dosyasına ekler (ya da kaldırır).
+// Agent Archipelago setup: adds the Claude Code hooks to ~/.claude/settings.json (or removes them).
 //
-//   node setup.mjs               hook'ları kur / güncelle ve sunucuyu arka planda başlat
-//   node setup.mjs --dry-run     değişiklik yapmadan ne yapılacağını göster
-//   node setup.mjs --uninstall   hook'ları kaldır (diğer hook'lara dokunmaz)
-//   node setup.mjs --no-start    sunucuyu başlatma
+//   node setup.mjs               install / update the hooks and start the server in the background
+//   node setup.mjs --dry-run     show what would be done without changing anything
+//   node setup.mjs --uninstall   remove the hooks (other hooks are left alone)
+//   node setup.mjs --no-start    do not start the server
 //
-// Güvenli: önce yedek alır (settings.json.bak-agent-bahcesi-<zaman>), dosyayı atomik yazar,
-// yalnızca bu projenin hook'larına dokunur; tekrar çalıştırmak aynı hook'u ikinci kez eklemez.
-// Ayar klasörü CLAUDE_CONFIG_DIR ile değiştirilebilir.
+// Safe: takes a backup first (settings.json.bak-agent-archipelago-<time>), writes the file atomically,
+// touches only this project's hooks; running it again does not add the same hook twice.
+// The config folder can be changed with CLAUDE_CONFIG_DIR.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,7 +21,7 @@ const CONFIG_DIR = process.env.CLAUDE_CONFIG_DIR ? path.resolve(process.env.CLAU
 const SETTINGS = path.join(CONFIG_DIR, 'settings.json');
 const PORT = Number(process.env.AGENT_UI_PORT || 4777);
 
-/** Arayüzün dinlediği Claude Code olayları */
+/** Claude Code events the dashboard listens to */
 export const EVENTS = [
   'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure',
   'Notification', 'Stop', 'SubagentStart', 'SubagentStop', 'SessionEnd',
@@ -35,14 +35,14 @@ const NO_START = args.has('--no-start');
 const shellQuote = (p) => `"${p.replace(/(["\\$`])/g, '\\$1')}"`;
 export const hookCommand = (hookPath = HOOK) => `node ${shellQuote(hookPath)}`;
 
-/** Bu projeye ait bir hook mu? (bu klasör ya da eski bir kopyası) */
+/** Does this hook belong to this project? (this folder or an older copy of it) */
 export function isOurs(cmd, hookPath = HOOK) {
   const c = String(cmd || '');
   if (!c.includes('claude-hook.mjs')) return false;
-  return c.includes(hookPath) || c.includes(path.dirname(hookPath)) || /agent[-_ ]?(bah[cç]esi|aray[uü]z)/i.test(c);
+  return c.includes(hookPath) || c.includes(path.dirname(hookPath)) || /agent[-_ ]?archipelago/i.test(c);
 }
 
-/** settings nesnesinden bu projenin hook'larını çıkarır; boşalan grupları/olayları siler. Kaç tane çıktığını döner. */
+/** Removes this project's hooks from the settings object; deletes groups/events left empty. Returns how many were removed. */
 export function removeOurs(settings, hookPath = HOOK) {
   let removed = 0;
   const hooks = settings.hooks;
@@ -62,7 +62,7 @@ export function removeOurs(settings, hookPath = HOOK) {
   return removed;
 }
 
-/** bu projenin hook'larını ekler (önce eskilerini temizler) */
+/** Adds this project's hooks (removing old ones first) */
 export function install(settings, hookPath = HOOK) {
   const removed = removeOurs(settings, hookPath);
   settings.hooks ||= {};
@@ -78,7 +78,7 @@ function readSettings() {
   const raw = fs.readFileSync(SETTINGS, 'utf8');
   if (!raw.trim()) return {};
   try { return JSON.parse(raw); } catch (e) {
-    console.error(`✖ ${SETTINGS} geçerli JSON değil, dokunulmadı: ${e.message}`);
+    console.error(`✖ ${SETTINGS} is not valid JSON, left untouched: ${e.message}`);
     process.exit(1);
   }
 }
@@ -87,7 +87,7 @@ function writeSettings(obj) {
   fs.mkdirSync(CONFIG_DIR, { recursive: true });
   if (fs.existsSync(SETTINGS)) {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    fs.copyFileSync(SETTINGS, `${SETTINGS}.bak-agent-bahcesi-${stamp}`);
+    fs.copyFileSync(SETTINGS, `${SETTINGS}.bak-agent-archipelago-${stamp}`);
   }
   const tmp = `${SETTINGS}.tmp-${process.pid}`;
   fs.writeFileSync(tmp, JSON.stringify(obj, null, 2) + '\n');
@@ -96,35 +96,35 @@ function writeSettings(obj) {
 
 function main() {
   const [major] = process.versions.node.split('.').map(Number);
-  if (major < 20) { console.error(`✖ Node.js 20 ya da üstü gerekli (şu an ${process.versions.node}).`); process.exit(1); }
+  if (major < 20) { console.error(`✖ Node.js 20 or later is required (currently ${process.versions.node}).`); process.exit(1); }
 
   const settings = readSettings();
   if (UNINSTALL) {
     const n = removeOurs(settings);
-    if (!n) { console.log('Kurulu Agent Bahçesi hook\'u bulunamadı; değişiklik yok.'); return; }
-    if (DRY) { console.log(`(deneme) ${n} hook kaldırılacaktı: ${SETTINGS}`); return; }
+    if (!n) { console.log('No installed Agent Archipelago hooks found; nothing changed.'); return; }
+    if (DRY) { console.log(`(dry run) would remove ${n} hook(s): ${SETTINGS}`); return; }
     writeSettings(settings);
-    console.log(`✔ ${n} hook kaldırıldı: ${SETTINGS}`);
-    console.log('  Sunucuyu durdurmak için: node server.mjs stop');
+    console.log(`✔ Removed ${n} hook(s): ${SETTINGS}`);
+    console.log('  To stop the server: node server.mjs stop');
     return;
   }
 
   const { removed, added } = install(settings);
   if (DRY) {
-    console.log(`(deneme) ${SETTINGS} dosyasına ${added} olay için şu hook eklenecekti${removed ? ` (${removed} eski kayıt yerine)` : ''}:`);
+    console.log(`(dry run) would add this hook for ${added} events to ${SETTINGS}${removed ? ` (replacing ${removed} old entries)` : ''}:`);
     console.log(`  ${hookCommand()}`);
     return;
   }
   writeSettings(settings);
-  console.log(`✔ Claude Code hook'ları kuruldu (${added} olay${removed ? `, ${removed} eski kayıt güncellendi` : ''}).`);
+  console.log(`✔ Claude Code hooks installed (${added} events${removed ? `, ${removed} old entries updated` : ''}).`);
   console.log(`  ${SETTINGS}`);
   if (!NO_START) {
     const r = spawnSync(process.execPath, [path.join(ROOT, 'server.mjs'), 'start', '-d'], { stdio: 'inherit', env: process.env });
-    if (r.status !== 0) console.error('  Sunucu başlatılamadı; elle deneyin: node server.mjs');
+    if (r.status !== 0) console.error('  Could not start the server; try it manually: node server.mjs');
   }
-  console.log(`\n  Panel: http://127.0.0.1:${PORT}`);
-  console.log('  Yeni açılan Claude Code oturumları panele kendiliğinden düşer.');
-  console.log('  Açık oturumlar için Claude Code içinde /hooks menüsünü bir kez açıp kapatmak yeterli.');
+  console.log(`\n  Dashboard: http://127.0.0.1:${PORT}`);
+  console.log('  New Claude Code sessions show up on the dashboard automatically.');
+  console.log('  For sessions that are already open, open and close the /hooks menu in Claude Code once.');
 }
 
 const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
