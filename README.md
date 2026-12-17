@@ -145,6 +145,8 @@ The server has zero dependencies; it only uses Node.js built-in modules.
 
 When its state changes, a project slides into its new group. The state is also written next to the color, so it never depends on color alone. Each row shows the project's app icon; projects without one get a monogram.
 
+**Rename a project:** hover over it and click the ✎ pencil (or double-click its name), type the new name and press `Enter` (`Esc` cancels). The name belongs to the project folder, so future sessions there keep it. Clear the field to go back to the folder name. Custom names are stored in `data/names.json`.
+
 ### Agents (island)
 
 | Above the animal | State |

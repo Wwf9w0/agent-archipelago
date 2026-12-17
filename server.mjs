@@ -142,7 +142,31 @@ function sessionIcon(s) {
   return null;
 }
 
-const sessionMeta = (s) => ({ id: s.id, name: s.name, cwd: s.cwd, started: s.started, updated: s.updated, icon: sessionIcon(s)?.v || '' });
+// ---------- custom project names (renamed in the sidebar, kept in data/names.json) ----------
+const NAMES_FILE = path.join(DATA, 'names.json');
+const NAME_MAX = 60;
+let names = {};
+try { const j = JSON.parse(fs.readFileSync(NAMES_FILE, 'utf8')); if (j && typeof j === 'object' && !Array.isArray(j)) names = j; } catch { /* none yet */ }
+function saveNames() {
+  fs.mkdirSync(DATA, { recursive: true });
+  const tmp = `${NAMES_FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(names, null, 2) + '\n');
+  fs.renameSync(tmp, NAMES_FILE);
+}
+// A name belongs to the project folder, so later sessions in the same folder keep it.
+// Sessions without a folder borrow it from the record of the same Claude session (same id suffix), else use their id.
+function projectKey(s) {
+  if (s.cwd) return `dir:${s.cwd}`;
+  const tag = (s.id.match(/-([0-9a-f]{6,})$/) || [])[1];
+  if (tag) for (const o of sessions.values()) if (o !== s && o.cwd && o.id.endsWith(`-${tag}`)) return `dir:${o.cwd}`;
+  return `id:${s.id}`;
+}
+const cleanName = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+
+const sessionMeta = (s) => {
+  const custom = Object.hasOwn(names, projectKey(s)) ? names[projectKey(s)] : '';
+  return { id: s.id, name: custom || s.name, autoName: s.name, renamed: !!custom, cwd: s.cwd, started: s.started, updated: s.updated, icon: sessionIcon(s)?.v || '' };
+};
 const agentMeta = ({ logs, ...rest }) => rest;
 const snapshot = () => [...sessions.values()].map((s) => ({ ...sessionMeta(s), agents: [...s.agents.values()] }));
 
@@ -206,6 +230,12 @@ function clearSessions(filter) {
   return n;
 }
 
+// POSTs from other sites are refused (a missing Origin means a non-browser client such as curl)
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  return !origin || origin === `http://127.0.0.1:${PORT}` || origin === `http://localhost:${PORT}`;
+}
+
 const server = http.createServer((req, res) => {
   // DNS rebinding protection: only accept requests addressed to localhost names
   const host = (req.headers.host || '').split(':')[0];
@@ -227,9 +257,30 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end(JSON.stringify(snapshot()));
   }
+  if (req.method === 'POST' && !sameOrigin(req)) { res.writeHead(403); return res.end('forbidden'); }
+  if (req.method === 'POST' && url.pathname === '/api/rename') {
+    const sid = url.searchParams.get('session') || '';
+    const s = ID_RE.test(sid) && sessions.get(sid);
+    if (!s) { res.writeHead(400); return res.end('bad session'); }
+    // JSON only: a cross-site form cannot send it without a preflight
+    if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) { res.writeHead(415); return res.end('json required'); }
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (c) => { body += c; if (body.length > 2048) req.destroy(); });
+    req.on('end', () => {
+      let name;
+      try { name = cleanName(JSON.parse(body).name); } catch { res.writeHead(400); return res.end('bad json'); }
+      const k = projectKey(s);
+      if (name && name !== s.name) names[k] = name; else delete names[k];
+      try { saveNames(); } catch { res.writeHead(500); return res.end('could not save'); }
+      const changed = [...sessions.values()].filter((o) => projectKey(o) === k).map(sessionMeta);
+      broadcast('sessions', changed);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ name: sessionMeta(s).name, renamed: !!names[k] }));
+    });
+    return;
+  }
   if (req.method === 'POST' && url.pathname === '/api/clear') {
-    const origin = req.headers.origin;
-    if (origin && origin !== `http://127.0.0.1:${PORT}` && origin !== `http://localhost:${PORT}`) { res.writeHead(403); return res.end('forbidden'); }
     const only = url.searchParams.get('session');
     let n;
     if (only) {

@@ -82,3 +82,48 @@ test('clear request from another site is rejected', async () => {
   });
   assert.equal(r, 403);
 });
+
+function post(p, body, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: p, method: 'POST', headers: { 'Content-Type': 'application/json', ...headers } }, (res) => {
+      let b = '';
+      res.on('data', (d) => { b += d; });
+      res.on('end', () => resolve({ status: res.statusCode, body: b }));
+    });
+    req.on('error', reject);
+    req.end(body == null ? undefined : typeof body === 'string' ? body : JSON.stringify(body));
+  });
+}
+
+test('a project can be renamed; the name is kept per folder and can be reset', async () => {
+  const cwd = path.join(DATA, 'my-folder');
+  const ev = (sid) => JSON.stringify({ ts: Date.now(), session: sid, agent: 'main', status: 'working', sessionName: 'my-folder', cwd }) + '\n';
+  fs.appendFileSync(path.join(DATA, 'events', 'cc-my-folder-aaaaaaaa.ndjson'), ev('cc-my-folder-aaaaaaaa'));
+  const find = async (sid) => (JSON.parse((await get('/api/state')).body)).find((s) => s.id === sid);
+  await until(() => find('cc-my-folder-aaaaaaaa'));
+
+  const r = await post('/api/rename?session=cc-my-folder-aaaaaaaa', { name: '  Boopfall \n' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(JSON.parse(r.body), { name: 'Boopfall', renamed: true });
+  const s = await find('cc-my-folder-aaaaaaaa');
+  assert.equal(s.name, 'Boopfall');
+  assert.equal(s.autoName, 'my-folder');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(DATA, 'names.json'), 'utf8')), { [`dir:${cwd}`]: 'Boopfall' });
+
+  // a later session in the same folder gets the custom name too
+  fs.appendFileSync(path.join(DATA, 'events', 'cc-my-folder-bbbbbbbb.ndjson'), ev('cc-my-folder-bbbbbbbb'));
+  assert.equal((await until(() => find('cc-my-folder-bbbbbbbb'))).name, 'Boopfall');
+
+  // an empty name goes back to the folder name
+  assert.equal((await post('/api/rename?session=cc-my-folder-aaaaaaaa', { name: '' })).status, 200);
+  assert.equal((await find('cc-my-folder-aaaaaaaa')).name, 'my-folder');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(DATA, 'names.json'), 'utf8')), {});
+});
+
+test('rename rejects bad input and other sites', async () => {
+  assert.equal((await post('/api/rename?session=nope', { name: 'x' })).status, 400);
+  assert.equal((await post('/api/rename?session=../x', { name: 'x' })).status, 400);
+  assert.equal((await post('/api/rename?session=cc-my-folder-aaaaaaaa', 'name=x', { 'Content-Type': 'application/x-www-form-urlencoded' })).status, 415);
+  assert.equal((await post('/api/rename?session=cc-my-folder-aaaaaaaa', '{bad')).status, 400);
+  assert.equal((await post('/api/rename?session=cc-my-folder-aaaaaaaa', { name: 'x' }, { Origin: 'https://evil.example' })).status, 403);
+});

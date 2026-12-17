@@ -102,6 +102,16 @@ kbd { box-shadow: inset 0 -1px 0 rgba(255, 255, 255, .06); color: var(--muted); 
 .proj .p-x { position: absolute; right: 6px; top: 6px; opacity: 0; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 7px; font-size: 12px; line-height: 1; padding: 3px 6px; cursor: pointer; color: var(--muted); transition: opacity .15s; }
 .proj:hover .p-x, .proj:focus-within .p-x { opacity: 1; }
 .proj .p-x:hover { color: var(--c-error); border-color: var(--c-error); }
+/* rename: pencil button on hover, then the name turns into a field in place */
+.proj .p-ed { position: absolute; right: 34px; top: 6px; width: 24px; height: 20px; display: grid; place-items: center; padding: 0; opacity: 0; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 7px; cursor: pointer; color: var(--muted); transition: opacity .15s, color .15s, border-color .15s; }
+.proj .p-ed .ico { width: 12px; height: 12px; }
+.proj:hover .p-ed, .proj:focus-within .p-ed { opacity: 1; }
+.proj .p-ed:hover, .proj .p-ed:focus-visible { color: var(--accent); border-color: var(--accent); }
+.proj.editing .p-ed, .proj.editing .p-x { display: none; }
+.proj:hover .p-when, .proj:focus-within .p-when { opacity: 0; }
+.proj .p-edit { width: 100%; min-width: 0; margin: -2px 0 -1px -5px; padding: 1px 5px; font: inherit; font-size: 14.5px; font-weight: 600; color: var(--text); background: rgba(0, 0, 0, .28); border: 1px solid var(--accent); border-radius: 6px; outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.proj .p-edit::placeholder { color: var(--muted); font-weight: 500; }
+@media (pointer: coarse) { .proj .p-ed { opacity: 1; width: 32px; height: 28px; right: 42px; } }
 .proj .p-key { display: none; }
 /* project status colour: green = running, red = waiting, grey = stopped */
 .proj.p-run  { --ps: #34d399; }

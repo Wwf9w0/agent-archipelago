@@ -108,7 +108,9 @@ const typeLabel = (role) => { if (!role) return t('type.fallback'); const k = `t
 const rawLooking = (a) => { const n = a.rawName; return !n || n === a.id || /^[0-9a-f]{10,}$/i.test(n) || n === a.role || n === 'subagent'; };
 // tidy up id-like project names such as "cc-project-1a2b3c4d"
 function tidySession(s) {
-  if (!s.name || s.name === s.id) s.name = String(s.id).replace(/^cc-/, '').replace(/-[0-9a-f]{6,}$/i, '') || s.id;
+  const tidy = (n) => (!n || n === s.id ? String(s.id).replace(/^cc-/, '').replace(/-[0-9a-f]{6,}$/i, '') || s.id : n);
+  s.name = tidy(s.name);
+  if ('autoName' in s) s.autoName = tidy(s.autoName);
 }
 function nameAgents(s) {
   tidySession(s);
@@ -273,7 +275,8 @@ function renderProjects() {
       item.addEventListener('keydown', (e) => { if (e.target === item && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectProject(s.id); } });
       projEls.set(s.id, item);
     }
-    fillProj(item, { sid: s.id, name: s.name || s.id, sub: tail(s.cwd) || s.id, agents: [...s.agents.values()], when: s.updated, sel: selSid === s.id, n: i + 1, iconV: s.icon || '' });
+    // the row being renamed is left alone so the re-render every second does not wipe the field
+    if (editingSid !== s.id) fillProj(item, { sid: s.id, name: s.name || s.id, autoName: s.renamed ? s.autoName : '', sub: tail(s.cwd) || s.id, agents: [...s.agents.values()], when: s.updated, sel: selSid === s.id, n: i + 1, iconV: s.icon || '' });
     order.push(item);
   });
   for (const [k, e] of projEls) if (k && !sessions.has(k)) { e.remove(); projEls.delete(k); }
@@ -309,7 +312,7 @@ function projIcon(sid, v) {
 }
 const monogram = (name) => (String(name).replace(/^[^\p{L}\p{N}]+/u, '').match(/[\p{L}\p{N}]/gu) || ['?']).slice(0, 1).join('').toUpperCase();
 
-function fillProj(item, { sid, name, sub, icon, agents, when, sel, n, iconV }) {
+function fillProj(item, { sid, name, autoName, sub, icon, agents, when, sel, n, iconV }) {
   const c = countsOf(agents);
   const active = (c.working || 0) + (c.thinking || 0);
   const waiting = c.waiting || 0, errors = c.error || 0;
@@ -320,7 +323,7 @@ function fillProj(item, { sid, name, sub, icon, agents, when, sel, n, iconV }) {
   item.classList.remove('p-run', 'p-wait', 'p-stop');
   if (sid) item.classList.add(`p-${state}`);
   const stateTxt = t(`proj.${state}`);
-  item.title = sid ? `${name} — ${stateTxt}\n${sub}` : name;
+  item.title = sid ? `${name} — ${stateTxt}\n${sub}${autoName ? `\n${t('proj.folderName', autoName)}` : ''}` : name;
   const sum = el('span', 'p-sub');
   const bits = [];
   if (sid) bits.push(el('b', 'p-state', stateTxt));
@@ -343,13 +346,22 @@ function fillProj(item, { sid, name, sub, icon, agents, when, sel, n, iconV }) {
     ico.append(el('i'));
   }
   const main = el('span', 'p-main');
-  main.append(el('span', 'p-name', name), sum);
+  const nameEl = el('span', 'p-name', name);
+  if (sid) nameEl.addEventListener('dblclick', (e) => { e.stopPropagation(); startRename(sid); });
+  main.append(nameEl, sum);
   const side = el('span', 'p-side');
   if (waiting + errors) side.append(el('span', 'p-badge', String(waiting + errors)));
   else if (when) side.append(el('span', 'p-when', rel(when)));
   const parts = [ico, main, side];
   if (n && n <= 9) parts.push(el('span', 'p-key', String(n)));
   if (sid) {
+    const ed = el('button', 'p-ed');
+    ed.type = 'button';
+    ed.title = t('proj.renameTitle');
+    ed.setAttribute('aria-label', t('proj.renameAria', name));
+    ed.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-edit"/></svg>';
+    ed.addEventListener('click', (e) => { e.stopPropagation(); startRename(sid); });
+    parts.push(ed);
     const x = el('button', 'p-x', '×');
     x.title = t('proj.removeTitle');
     x.setAttribute('aria-label', t('proj.removeAria', name));
@@ -360,6 +372,53 @@ function fillProj(item, { sid, name, sub, icon, agents, when, sel, n, iconV }) {
     parts.push(x);
   }
   item.replaceChildren(...parts);
+}
+
+/* ---------------- rename a project ---------------- */
+let editingSid = null;
+function startRename(sid) {
+  const item = projEls.get(sid), s = store.get(sid);
+  const nameEl = item?.querySelector('.p-name');
+  if (!item || !s || !nameEl || editingSid) return;
+  editingSid = sid;
+  const auto = s.autoName || s.id;
+  const inp = el('input', 'p-edit');
+  inp.value = s.name || auto;
+  inp.maxLength = 60;
+  inp.spellcheck = false;
+  inp.autocomplete = 'off';
+  inp.placeholder = t('proj.renamePlaceholder', auto);
+  inp.setAttribute('aria-label', t('proj.renameAria', s.name || auto));
+  nameEl.replaceWith(inp);
+  item.classList.add('editing');
+  inp.focus();
+  inp.select();
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    editingSid = null;
+    item.classList.remove('editing');
+    const v = inp.value.replace(/\s+/g, ' ').trim();
+    const before = s.name;
+    if (save && v !== before) {
+      s.name = v || auto; // show it right away; the server confirms with a 'sessions' event
+      renderNow();
+      try {
+        const r = await fetch(`/api/rename?session=${encodeURIComponent(sid)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: v }) });
+        if (!r.ok) throw new Error(String(r.status));
+      } catch { s.name = before; toast(t('proj.renameFailed')); }
+    }
+    renderNow();
+    item.focus({ preventScroll: true });
+  };
+  inp.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+    else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+  });
+  inp.addEventListener('blur', () => finish(true));
+  for (const ev of ['click', 'dblclick', 'pointerdown']) inp.addEventListener(ev, (e) => e.stopPropagation());
 }
 
 const agentEls = new Map();
@@ -973,6 +1032,11 @@ function connect() {
   es.onerror = () => { conn.className = 'conn lost'; $('connText').textContent = t('conn.lost'); };
   es.addEventListener('snapshot', (e) => loadSnapshot(JSON.parse(e.data)));
   es.addEventListener('update', (e) => applyUpdate(JSON.parse(e.data)));
+  // session details changed without an agent event (e.g. a project was renamed)
+  es.addEventListener('sessions', (e) => {
+    for (const meta of JSON.parse(e.data)) { const s = store.get(meta.id); if (s) { Object.assign(s, meta); nameAgents(s); } }
+    renderNow();
+  });
   es.addEventListener('remove', (e) => {
     const sid = JSON.parse(e.data).session;
     store.delete(sid);
