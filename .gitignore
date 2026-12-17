@@ -1,0 +1,8 @@
+# Yerel oturum kayıtları (prompt ve mesaj içerir) — asla depoya girmemeli
+data/
+
+# Yerel yedekler ve sistem dosyaları
+.yedek/
+.DS_Store
+*.log
+node_modules/
